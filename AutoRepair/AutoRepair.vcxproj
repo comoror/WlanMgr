@@ -128,10 +128,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="AutoRepair.cpp" />
-    <ClCompile Include="CWlanMgr.cpp" />
+    <ClCompile Include="CWifiMgr.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="CWlanMgr.h" />
+    <ClInclude Include="CWifiMgr.h" />
     <ClInclude Include="defines.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

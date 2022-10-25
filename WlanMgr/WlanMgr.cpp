@@ -6,5 +6,7 @@
 
 int main()
 {
+    CWlanManager::GetInstance().SetAutoRepair(true);
+
     std::cout << "Hello World!\n";
 }

@@ -1,16 +1,16 @@
 #include "CWlanManager.h"
-#include "log/log.h"
-#include "CIPPing.h"
-#include "Libcommon.h"
-#include "SESmartWirelessPlugin.h"
-#include "CWlanRepair.h"
-#include "CStringHelper.h"
-#include "BigData.h"
+//#include "log/log.h"
+//#include "CIPPing.h"
+//#include "Libcommon.h"
+//#include "SESmartWirelessPlugin.h"
+//#include "CWlanRepair.h"
+//#include "CStringHelper.h"
+//#include "BigData.h"
 #include <thread>
 #include <winternl.h>
 #include <mutex>
-#include "../../Libsrc/libcommon/PDHHelper.h"
-#include <CIPDetect.h>
+//#include "../../Libsrc/libcommon/PDHHelper.h"
+//#include <CIPDetect.h>
 
 #pragma comment(lib, "wlanapi.lib")
 
@@ -20,7 +20,7 @@ bool isManualRepair = false;// 手动修复中
 int repairStep = 0;// 手动修复到第几步了
 bool inRepair = false;
 bool inGetSpeed = false;
-CriticalSection g_cs;
+//CriticalSection g_cs;
 bool g_bCPUUsageFirst = true;
 CPUTimeInfo g_CpuTimeInfo = { 0 };
 /// <summary>

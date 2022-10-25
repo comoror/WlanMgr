@@ -18,12 +18,12 @@
     <ClCompile Include="AutoRepair.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CWlanMgr.cpp">
+    <ClCompile Include="CWifiMgr.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="CWlanMgr.h">
+    <ClInclude Include="CWifiMgr.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="defines.h">
