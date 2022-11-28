@@ -15,8 +15,7 @@ CWifiMgr::CWifiMgr()
 	LOG_TRACE("CWifiMgr");
 
 	m_bRadioState = false;
-	m_bWifiNetState = false;
-	m_bIsConnectInternet = false;
+	m_bIsConnected = false;
 	memset(m_szLastConnSSID, 0, sizeof(m_szLastConnSSID));
 	memset(m_szLastDisConnSSID, 0, sizeof(m_szLastConnSSID));
 
@@ -32,6 +31,15 @@ CWifiMgr::CWifiMgr()
 	{
 		LOG_TRACE("WlanOpenHandle() ok.");
 	}
+
+	//1、获取当前无线开关状态
+	checkWifiRadioState();
+
+	//2、获取当前连接状态
+	checkWifiNetworkWork();
+
+	RefreshAvailableWifi();
+	Reconnect(true);
 }
 
 CWifiMgr::~CWifiMgr()
@@ -45,15 +53,6 @@ CWifiMgr::~CWifiMgr()
 		WlanCloseHandle(m_wlanHandle, NULL);
 		m_wlanHandle = NULL;
 	}
-}
-
-VOID CWifiMgr::InitCurrentStatus()
-{
-	//1、获取当前无线开关状态
-	checkWifiRadioState();
-
-	//2、获取当前连接状态
-	checkWifiNetworkWork();
 }
 
 DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool isRegister)
@@ -100,6 +99,10 @@ DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool is
 
 bool compareFuncWifi(WifiInfo info1, WifiInfo info2)
 {
+	if (info1.ulSignalStrength == info2.ulSignalStrength)
+	{
+		return (strstr(info1.szSSID, "5G") != NULL) ? true : false;
+	}
 	return info1.ulSignalStrength > info2.ulSignalStrength;
 }
 
@@ -147,7 +150,12 @@ SIZE_T CWifiMgr::RefreshAvailableWifi()
 				continue;
 			}
 
-			LOG_TRACE("Interface: %d\n", i);
+			if (!m_bIsConnected && (pIfInfo->isState == wlan_interface_state_connected))
+			{
+				m_bIsConnected = true;
+			}
+
+			LOG_TRACE("Interface: %d", i);
 
 			for (DWORD j = 0; j < pBssList->dwNumberOfItems; j++)
 			{
@@ -178,6 +186,11 @@ SIZE_T CWifiMgr::RefreshAvailableWifi()
 					info.ulSignalStrength = pBssEntry->wlanSignalQuality;
 					info.bIsConnected = (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? TRUE : FALSE;
 					//info.bEverConnected = (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? TRUE : FALSE;
+
+					if (info.bIsConnected)
+					{
+						strcpy_s(m_szLastConnSSID, ucSSID);
+					}
 
 					PWCHAR pXmlContent = NULL;
 					if (ERROR_SUCCESS != (dwResult = WlanGetProfile(m_wlanHandle,
@@ -304,52 +317,90 @@ DWORD CWifiMgr::connectWifi(WifiInfo info)
 	return dwRes;
 }
 
+DWORD CWifiMgr::disConnectWifi()
+{
+	DWORD dwResult = 0;
+
+	PWLAN_INTERFACE_INFO_LIST pInterfaceList = NULL;
+	if (ERROR_SUCCESS != (dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pInterfaceList)))
+	{
+		LOG_TRACE("WlanEnumInterfaces() failed: %d", dwResult);
+		return dwResult;
+	}
+
+	for (DWORD i = 0; i < pInterfaceList->dwNumberOfItems; i++)
+	{
+		PWLAN_INTERFACE_INFO pIfInfo = (WLAN_INTERFACE_INFO*)&pInterfaceList->InterfaceInfo[i];
+
+		if (ERROR_SUCCESS != (dwResult = WlanDisconnect(m_wlanHandle, &pIfInfo->InterfaceGuid, NULL)))
+		{
+			LOG_TRACE("WlanDisconnect() failed: %d", dwResult);
+		}
+		else
+		{
+			LOG_TRACE("WlanDisconnect() ok");
+		}
+	}
+
+	return 0;
+}
+
 bool CWifiMgr::Reconnect(bool bConnectLastWifi)
 {
-	LOG_TRACE("=====需要重连====");
+	LOG_TRACE("=====重连====");
 
-	m_bHasAutoWifi = false;
+	auto threadReconnect = [=]() {
 
-	Rescan();
-	Sleep(4000);
-	RefreshAvailableWifi();
-
-	if (m_bHasAutoWifi)
-	{
-		LOG_TRACE("has auto connect wifi, no need to manual connect");
-		return true;
-	}
-
-	LOG_TRACE("m_szLastConnSSID: %s", m_szLastConnSSID);
-	LOG_TRACE("m_szLastDisConnSSID: %s", m_szLastDisConnSSID);
-
-	if (bConnectLastWifi)
-	{
-		for (const auto& info : m_vecCanConnectWifi)
+		if (m_bIsConnected)
 		{
-			if (strcmp(info.szSSID, m_szLastDisConnSSID) == 0)
-			{
-				if (!connectWifi(info))
-				{
-					return true;
-				}
-				break;
-			}
-		}
-	}
-
-	for (const auto& info : m_vecCanConnectWifi)
-	{
-		if (bConnectLastWifi && (strcmp(info.szSSID, m_szLastDisConnSSID) == 0))
-		{
-			continue;
-		}
-
-		if(!connectWifi(info))
-		{
+			LOG_TRACE("has connected wifi, no need to manual connect");
 			return true;
 		}
-	}
+
+		if (m_bHasAutoWifi)
+		{
+			LOG_TRACE("has auto connect wifi, no need to manual connect");
+			return true;
+		}
+
+		LOG_TRACE("m_szLastConnSSID: %s", m_szLastConnSSID);
+		LOG_TRACE("m_szLastDisConnSSID: %s", m_szLastDisConnSSID);
+
+		if (bConnectLastWifi)
+		{
+			for (const auto& info : m_vecCanConnectWifi)
+			{
+				if (strcmp(info.szSSID, m_szLastConnSSID) == 0)
+				{
+					if (!connectWifi(info))
+					{
+						LOG_TRACE("=====重连成功====");
+						return true;
+					}
+					break;
+				}
+			}
+		}
+
+		for (const auto& info : m_vecCanConnectWifi)
+		{
+			if (!bConnectLastWifi && (strcmp(info.szSSID, m_szLastConnSSID) == 0))
+			{
+				continue;
+			}
+
+			if (!connectWifi(info))
+			{
+				LOG_TRACE("=====重连成功====");
+				return true;
+			}
+		}
+		LOG_TRACE("=====重连失败====");
+	};
+
+	std::thread t(threadReconnect);
+	t.detach();
+
 	return false;
 }
 
@@ -359,12 +410,12 @@ bool CWifiMgr::IsConnectedOK()
 	GetSystemTime(&ct);
 	LOG_TRACE("[%02d:%02d:%02d.%03d]", ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
-	m_bIsConnectInternet = false;
+	m_bIsConnected = false;
 	int count = 0;
 	while (1)
 	{
 		checkWifiNetworkWork();
-		if (m_bIsConnectInternet)
+		if (m_bIsConnected)
 		{
 			LOG_TRACE("====连接正常====");
 			break;
@@ -380,7 +431,7 @@ bool CWifiMgr::IsConnectedOK()
 			break;
 	}
 
-	return m_bIsConnectInternet;
+	return m_bIsConnected;
 }
 
 VOID CWifiMgr::SetRadioState(bool bIsOn)
@@ -448,10 +499,10 @@ VOID CWifiMgr::checkWifiRadioState()
 			{
 				m_bRadioState = true;
 			}
-			else
-			{
-				m_bRadioState = false;
-			}
+			//else
+			//{
+			//	m_bRadioState = false;
+			//}
 
 			WlanFreeMemory(pData);
 			pData = NULL;
@@ -486,7 +537,7 @@ VOID CWifiMgr::checkWifiNetworkWork()
 					Result = pNetworkListManager->get_IsConnected(&IsConnect);
 				if (SUCCEEDED(Result))
 				{
-					m_bIsConnectInternet = (IsConnect == VARIANT_TRUE) ? true : false;
+					m_bIsConnected = (IsConnect == VARIANT_TRUE) ? true : false;
 				}
 			}
 			if (pNetworkListManager)
@@ -546,6 +597,9 @@ DWORD CWifiMgr::Rescan()
 	}
 	WlanFreeMemory(pIfList);
 	pIfList = NULL;
+
+	m_bHasAutoWifi = false;
+	m_bIsConnected = false;
 
 	return 0;
 }

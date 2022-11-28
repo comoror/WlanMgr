@@ -1,11 +1,11 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.3.32929.385
+# Visual Studio Version 16
+VisualStudioVersion = 16.0.32929.386
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "WlanMgr", "WlanMgr\WlanMgr.vcxproj", "{42A6E865-9585-46FB-81E1-4DE5C005D4F5}"
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "AutoRepair", "AutoRepair\AutoRepair.vcxproj", "{04973BE4-0C5B-46D4-9792-EC8EF1101286}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "testNetSpeed", "testNetSpeed\testNetSpeed.vcxproj", "{00F7B13E-1A15-4FD1-834D-666A26F1CCED}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,14 +15,6 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Debug|x64.ActiveCfg = Debug|x64
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Debug|x64.Build.0 = Debug|x64
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Debug|x86.ActiveCfg = Debug|Win32
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Debug|x86.Build.0 = Debug|Win32
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Release|x64.ActiveCfg = Release|x64
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Release|x64.Build.0 = Release|x64
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Release|x86.ActiveCfg = Release|Win32
-		{42A6E865-9585-46FB-81E1-4DE5C005D4F5}.Release|x86.Build.0 = Release|Win32
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Debug|x64.ActiveCfg = Debug|x64
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Debug|x64.Build.0 = Debug|x64
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Debug|x86.ActiveCfg = Debug|Win32
@@ -31,6 +23,14 @@ Global
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Release|x64.Build.0 = Release|x64
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Release|x86.ActiveCfg = Release|Win32
 		{04973BE4-0C5B-46D4-9792-EC8EF1101286}.Release|x86.Build.0 = Release|Win32
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Debug|x64.ActiveCfg = Debug|x64
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Debug|x64.Build.0 = Debug|x64
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Debug|x86.ActiveCfg = Debug|Win32
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Debug|x86.Build.0 = Debug|Win32
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Release|x64.ActiveCfg = Release|x64
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Release|x64.Build.0 = Release|x64
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Release|x86.ActiveCfg = Release|Win32
+		{00F7B13E-1A15-4FD1-834D-666A26F1CCED}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

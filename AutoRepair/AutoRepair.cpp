@@ -63,15 +63,17 @@ static const char* notifyInfoMSM[] = {
 	"wlan_notification_msm_end							 ",
 
 };
+
 void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 {
+	static bool s_bDisconnecting = false;
+	static bool s_bRadioState = false;
+	static int  s_iCloseReason = 0;   //0  不需要重连    1  Wifi自动断开	  2  Wifi开关恢复
+
 	if (data == NULL)
 	{
 		return;
 	}
-
-	static bool bDisconnecting = false;
-	static bool bRadioState = false;
 
 	SYSTEMTIME ct;
 	GetSystemTime(&ct);
@@ -86,7 +88,7 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 		{
 		case wlan_notification_acm_disconnecting:
 		{
-			bDisconnecting = true;
+			s_bDisconnecting = true;
 		}
 			break;
 		case wlan_notification_acm_disconnected:
@@ -102,43 +104,76 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 
 			if (CWifiMgr::getInstance().GetRadioState())
 			{
-				if (bDisconnecting)
+				if (s_bDisconnecting)
 				{
 					//1、用户切换Wifi或手动断开Wifi
 					LOG_TRACE("--------手动切换Wifi或手动断开Wifi-----------");
+					s_iCloseReason = 0;
 				}
 				else
 				{
 					//2、Wifi自动断开（原Wifi信号消失）
 					LOG_TRACE("--------自动断开Wifi-----------");
-					CWifiMgr::getInstance().Reconnect(false);
+					CWifiMgr::getInstance().Rescan();
+					s_iCloseReason = 1;
 				}
 			}
 			else
 			{
 				LOG_TRACE("--------用户关闭了无线或打开了飞行模式-----------");
+				s_iCloseReason = 2;
 			}
 
-			bDisconnecting = false;
+			s_bDisconnecting = false;
 		}
 			break;
 		case wlan_notification_acm_connection_complete:
 		{
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-			if (pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
+			if (pConnData->wlanReasonCode != WLAN_REASON_CODE_SUCCESS) 
 			{
-				CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
+				printf("wlanReasonCode %d\n", pConnData->wlanReasonCode);
+
+				CWifiMgr::getInstance().Rescan();    //连接失败，重新扫描，重新连接
+				s_iCloseReason = 1;
 			}
+			CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
 		}
 			break;
 
+		case wlan_notification_acm_connection_attempt_fail:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			printf("wlan_notification_acm_connection_attempt_fail %d\n", pConnData->wlanReasonCode);
+
+		}
+			break;
 		case wlan_notification_acm_profile_change:
 		{
 			//CWifiMgr::getInstance().UpdateWifiProfiles();
 		}
+		case wlan_notification_acm_scan_fail:
+		{
+			//CWifiMgr::getInstance().Rescan();
+		}
+			break;
 		case wlan_notification_acm_scan_complete:
 		{
-			//CWifiMgr::getInstance().RefreshAvailableWifi();
+			/**
+			 * 1、所有的重连均在rescan完毕后进行，
+			 * 2、正常的scan，会在Reconnect内部判断
+			 * 3、断线重连开关的控制，可以在Reconnect内部判断
+			*/
+			if (s_iCloseReason)
+			{
+				CWifiMgr::getInstance().RefreshAvailableWifi();
+				if (s_iCloseReason == 1)
+					CWifiMgr::getInstance().Reconnect(false);
+				else
+					CWifiMgr::getInstance().Reconnect(true);
+
+				s_iCloseReason = 0;
+			}
 		}
 			break;
 		default:
@@ -160,22 +195,32 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 			if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
 				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
 			{
-				if (bRadioState)
+				if (s_bRadioState)
 					break;
 
-				bRadioState = true;
+				s_bRadioState = true;
 
-				//To-do: Wifi Recovery check
 				LOG_TRACE("====recover from Radio Off=====");
 				CWifiMgr::getInstance().SetRadioState(true);
-				CWifiMgr::getInstance().Reconnect(true);
+				CWifiMgr::getInstance().Rescan();
+				s_iCloseReason = 2;
 			}
 			else if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_off) ||
 					 (pRadioState->dot11SoftwareRadioState == dot11_radio_state_off))
 			{
-				bRadioState = false;
+				s_bRadioState = false;
 				CWifiMgr::getInstance().SetRadioState(false);
 			}
+		}
+			break;
+		case wlan_notification_msm_connected:
+		{
+			//
+		}
+			break;
+		case wlan_notification_msm_roaming_start: 
+		{
+			//no need for reconnect or rescan, will waste more time for reconnecting
 		}
 			break;
 		default:
@@ -184,7 +229,7 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 }
 	else
 	{
-		LOG_TRACE("source: 0x%08X\n", data->NotificationSource);
+		LOG_TRACE("source: 0x%08X", data->NotificationSource);
 	}
 }
 
@@ -192,7 +237,22 @@ int main()
 {
 	LOG_TRACE("enter\n");
 
-	CWifiMgr::getInstance().InitCurrentStatus();
+	//163851	WLAN_REASON_CODE_NETWORK_NOT_AVAILABLE
+
+	printf("%d\n", WLAN_REASON_CODE_NETWORK_NOT_AVAILABLE);
+	printf("%d\n", WLAN_REASON_CODE_PROFILE_CHANGED_OR_DELETED);
+	printf("%d\n", WLAN_REASON_CODE_KEY_MISMATCH);
+
+	//294932   WLAN_REASON_CODE_MSMSEC_PSK_MISMATCH_SUSPECTED
+
+	printf("WLAN_REASON_CODE_MSMSEC_G1_MISSING_KEY_DATA %d\n",			WLAN_REASON_CODE_MSMSEC_G1_MISSING_KEY_DATA);
+	printf("WLAN_REASON_CODE_MSMSEC_PSK_MISMATCH_SUSPECTED %d\n",		WLAN_REASON_CODE_MSMSEC_PSK_MISMATCH_SUSPECTED);
+	printf("WLAN_REASON_CODE_MSMSEC_PROFILE_INVALID_KEY_INDEX %d\n",	WLAN_REASON_CODE_MSMSEC_PROFILE_INVALID_KEY_INDEX);
+
+	printf("%d\n", WLAN_REASON_CODE_USER_CANCELLED);
+
+	printf("%d\n", WLAN_REASON_CODE_PROFILE_MISSING);
+
 
 	//1. start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true);
