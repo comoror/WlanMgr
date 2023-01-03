@@ -226,7 +226,7 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 		default:
 			break;
 		}
-}
+	}
 	else
 	{
 		LOG_TRACE("source: 0x%08X", data->NotificationSource);

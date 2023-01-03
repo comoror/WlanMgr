@@ -101,7 +101,14 @@ bool compareFuncWifi(WifiInfo info1, WifiInfo info2)
 {
 	if (info1.ulSignalStrength == info2.ulSignalStrength)
 	{
-		return (strstr(info1.szSSID, "5G") != NULL) ? true : false;
+		if (strcmp(info1.szSSID, info2.szSSID) == 0)
+		{
+			return wcslen(info1.wszProfileName) > wcslen(info2.wszProfileName);
+		}
+		else
+		{
+			return (strstr(info1.szSSID, "5G") != NULL) ? true : false;
+		}
 	}
 	return info1.ulSignalStrength > info2.ulSignalStrength;
 }
@@ -166,13 +173,13 @@ SIZE_T CWifiMgr::RefreshAvailableWifi()
 				memcpy(ucSSID, pBssEntry->dot11Ssid.ucSSID, pBssEntry->dot11Ssid.uSSIDLength);
 				//utf8ToUnicode(info.cstrSSID, ssid);
 
-				//LOG_TRACE("\tNetwork: %d\n", j);
-				//LOG_TRACE("\tLength:%u, SSID: %s\n", pBssEntry->dot11Ssid.uSSIDLength, ucSSID);
-				//LOG_TRACE("\twlanSignalQuality: %d\n", pBssEntry->wlanSignalQuality);
-				//LOG_TRACE("\tConnected: %s\n", (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED)?"True":"False");
-				//LOG_TRACE("\tHas Profile: %s\n", (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE)?"True":"False");
-				//LOG_TRACE("\tConnectable: %s\n", (pBssEntry->bNetworkConnectable)?"True":"False");
-				//LOG_TRACE("\tSecurityEnabled: %s\n", (pBssEntry->bSecurityEnabled)?"True":"False");
+				LOG_TRACE("\tNetwork: %d\n", j);
+				LOG_TRACE("\tLength:%u, SSID: %s\n", pBssEntry->dot11Ssid.uSSIDLength, ucSSID);
+				LOG_TRACE("\twlanSignalQuality: %d\n", pBssEntry->wlanSignalQuality);
+				LOG_TRACE("\tConnected: %s\n", (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED)?"True":"False");
+				LOG_TRACE("\tHas Profile: %s\n", (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE)?"True":"False");
+				LOG_TRACE("\tConnectable: %s\n", (pBssEntry->bNetworkConnectable)?"True":"False");
+				LOG_TRACE("\tSecurityEnabled: %s\n", (pBssEntry->bSecurityEnabled)?"True":"False");
 
 				if (pBssEntry->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE)
 				{
@@ -354,13 +361,13 @@ bool CWifiMgr::Reconnect(bool bConnectLastWifi)
 		if (m_bIsConnected)
 		{
 			LOG_TRACE("has connected wifi, no need to manual connect");
-			return true;
+			return;
 		}
 
 		if (m_bHasAutoWifi)
 		{
 			LOG_TRACE("has auto connect wifi, no need to manual connect");
-			return true;
+			return;
 		}
 
 		LOG_TRACE("m_szLastConnSSID: %s", m_szLastConnSSID);
@@ -375,7 +382,7 @@ bool CWifiMgr::Reconnect(bool bConnectLastWifi)
 					if (!connectWifi(info))
 					{
 						LOG_TRACE("=====重连成功====");
-						return true;
+						return;
 					}
 					break;
 				}
@@ -392,7 +399,7 @@ bool CWifiMgr::Reconnect(bool bConnectLastWifi)
 			if (!connectWifi(info))
 			{
 				LOG_TRACE("=====重连成功====");
-				return true;
+				return;
 			}
 		}
 		LOG_TRACE("=====重连失败====");
