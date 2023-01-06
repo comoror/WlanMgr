@@ -144,7 +144,7 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 		case wlan_notification_acm_connection_attempt_fail:
 		{
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-			printf("wlan_notification_acm_connection_attempt_fail %d\n", pConnData->wlanReasonCode);
+			printf("wlanReasonCode %d\n", pConnData->wlanReasonCode);
 
 		}
 			break;
@@ -183,8 +183,17 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
 	{
 		DWORD ncode = data->NotificationCode;
-		LOG_TRACE("[%02d:%02d:%02d.%03d]WLAN_NOTIFICATION_SOURCE_MSM: %s", ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds,
-			notifyInfoMSM[ncode]);
+		if (ncode <= wlan_notification_msm_end)
+		{
+			LOG_TRACE("[%02d:%02d:%02d.%03d]WLAN_NOTIFICATION_SOURCE_MSM: %s", ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds,
+				notifyInfoMSM[ncode]);
+		}
+		else
+		{
+			//Windows 10 22H2 »á³öÏÖncode = 59
+			LOG_TRACE("[%02d:%02d:%02d.%03d]WLAN_NOTIFICATION_SOURCE_MSM: %d", ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds,
+				ncode);
+		}
 
 		switch (ncode)
 		{
