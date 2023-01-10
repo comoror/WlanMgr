@@ -21,7 +21,9 @@ protected:
 
 	DECLARE_MESSAGE_MAP()
 public:
+	CString m_strSSID;
 	CString m_strPin;
 	BOOL m_bAutoConn;
 	afx_msg void OnBnClickedOk();
+	virtual BOOL OnInitDialog();
 };

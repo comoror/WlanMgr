@@ -435,15 +435,27 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			}
 
 			CWifiAuthDlg dlg;
+
+			if (strlen(info.szSSID) > 0)
+			{
+				dlg.m_strSSID.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+			}
+			else
+			{
+				dlg.m_strSSID = _T("");
+			}
+
 			if (dlg.DoModal() != IDOK)
 			{
 				return;
 			}
 
+			std::string ssid = util_string::wstring2utf8string(dlg.m_strSSID.GetBuffer());
+			dlg.m_strSSID.ReleaseBuffer();
 			std::string pin = util_string::wstring2utf8string(dlg.m_strPin.GetBuffer());
 			dlg.m_strPin.ReleaseBuffer();
 
-			if (CWifiMgr::getInstance().Connect2(info, pin, dlg.m_bAutoConn))
+			if (CWifiMgr::getInstance().Connect2(info, ssid, pin, dlg.m_bAutoConn))
 			{
 				MessageBox(_T("操作失败！"), _T("无线管理"));
 			}
@@ -496,7 +508,7 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 		return;
 	}
 
-	if (CWifiMgr::getInstance().Forget(info.szSSID))
+	if (CWifiMgr::getInstance().Forget(info.wszProfileName))
 	{
 		MessageBox(_T("忘记失败！"), _T("无线管理"));
 	}
@@ -608,14 +620,14 @@ void CWifiMgrDlg::WriteLog(PVOID pData)
 				strcpy_s(ucSSID, (char*)pConnData->dot11Ssid.ucSSID);
 
 				strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(ucSSID)).c_str());
-				strCode.Format(_T("%d"), pConnData->wlanReasonCode);
+			}
 
-				WCHAR bufReason[MAX_PATH] = { 0 };
-				if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
-				{
-					LOG_TRACE("dwReasonCode: %ws", bufReason);
-					strReason = CString(bufReason);
-				}
+			strCode.Format(_T("%d"), pConnData->wlanReasonCode);
+			WCHAR bufReason[MAX_PATH] = { 0 };
+			if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
+			{
+				LOG_TRACE("dwReasonCode: %ws", bufReason);
+				strReason = CString(bufReason);
 			}
 		}
 	}
@@ -662,13 +674,17 @@ void CWifiMgrDlg::RefreshWifiList()
 			default:
 				break;
 			}
-		}
 
-		if (info.bIsConnected)
-		{
-			strTxRate.Format(_T("%d M"), info.ulTxRateMbps);
-			strRxRate.Format(_T("%d M"), info.ulRxRateMbps);
+			if (info.bIsConnected)
+			{
+				strTxRate.Format(_T("%d M"), info.ulTxRateMbps);
+				strRxRate.Format(_T("%d M"), info.ulRxRateMbps);
+			}
 		}
+		//else
+		//{
+		//	strFreq.Format(_T("%d ch"), info.ulBssEntries);
+		//}
 
 		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
 		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
@@ -713,34 +729,38 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 	else if ((CDDS_ITEMPREPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage)
 	{
 		COLORREF clrNewTextColor, clrNewBkColor;
-
 		int  nItem = static_cast<int>(pLVCD->nmcd.dwItemSpec);
 
-		//m_listWifi.GetItemText(nItem, 8);
-		//if (strTemp == _T("False"))
-		//{
-		//	clrNewTextColor = RGB(0, 0, 0);		//Set the text 
-		//	clrNewBkColor = RGB(255, 255, 0);
-		//	pLVCD->clrText = clrNewTextColor;
-		//	pLVCD->clrTextBk = clrNewBkColor;
-		//}
-		//else
-		//{
-		//	clrNewTextColor = RGB(0, 0, 0);		//Set the text 
-		//	clrNewBkColor = RGB(255, 255, 255);
-		//	pLVCD->clrText = clrNewTextColor;
-		//	pLVCD->clrTextBk = clrNewBkColor;
-		//}
-
-		//CString strTemp = m_listWifi.GetItemText(nItem, 3);
-
-		BOOL isConnected = CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected;
-		if (isConnected)
+		if (pLVCD->iSubItem == 8)
+		{
+			CString strTemp;
+			strTemp = m_listWifi.GetItemText(nItem, 8);
+			if (strTemp == _T("False"))
+			{
+				clrNewTextColor = RGB(0, 0, 0);		//Set the text 
+				clrNewBkColor = RGB(255, 255, 0);
+				pLVCD->clrText = clrNewTextColor;
+				pLVCD->clrTextBk = clrNewBkColor;
+			}
+		}
+		else
 		{
 			clrNewTextColor = RGB(0, 0, 0);		//Set the text 
-			clrNewBkColor = RGB(0, 255, 0);
+			clrNewBkColor = RGB(255, 255, 255);
 			pLVCD->clrText = clrNewTextColor;
 			pLVCD->clrTextBk = clrNewBkColor;
+		}
+
+		if (nItem < CWifiMgr::getInstance().m_vecAvailableWifi.size())
+		{
+			BOOL isConnected = CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected;
+			if (isConnected)
+			{
+				clrNewTextColor = RGB(0, 0, 0);		//Set the text 
+				clrNewBkColor = RGB(0, 255, 0);
+				pLVCD->clrText = clrNewTextColor;
+				pLVCD->clrTextBk = clrNewBkColor;
+			}
 		}
 		
 		// Tell Windows to paint the control itself.

@@ -257,70 +257,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					break;
 				}
 
-				PWLAN_BSS_LIST pBssList = NULL;
-				dwResult = WlanGetNetworkBssList(m_wlanHandle,
-					&pIfInfo->InterfaceGuid,
-					&pNetwork->dot11Ssid,
-					pNetwork->dot11BssType,
-					pNetwork->bSecurityEnabled,
-					NULL,
-					&pBssList);
-				if (dwResult != ERROR_SUCCESS)
-				{
-					LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
-				}
-				else
-				{
-					info.ulBssEntries = pBssList->dwNumberOfItems;
-					if (pBssList->dwNumberOfItems == 1)
-					{
-						info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
-					}
-
-					for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
-					{
-						PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
-
-						LOG_TRACE("\tEntry: %d", n);
-						LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
-						LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
-						LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
-						LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
-						LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
-						LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
-						LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
-						
-						if (pConnectInfo)
-						{
-							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
-								pBssEntry->dot11Bssid,
-								sizeof(DOT11_MAC_ADDRESS)) == 0)
-							{
-								info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-								info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
-								info.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
-							}
-						}
-
-						for (DWORD m = 0; m < pBssEntry->wlanRateSet.uRateSetLength; m++)
-						{
-							if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
-							{
-								LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
-							}
-							else
-							{
-								LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
-							}
-						}
-					}
-				}
-				if (pBssList)
-				{
-					WlanFreeMemory(pBssList);
-					pBssList = NULL;
-				}
-
 				info.ulSignalStrength = pNetwork->wlanSignalQuality;
 				info.bIsConnected = (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? TRUE : FALSE;
 				info.bHasProfile = (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? TRUE : FALSE;
@@ -353,6 +289,95 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 						pXmlContent = NULL;
 					}
 				}
+
+				BOOL bSkip = FALSE;
+				PWLAN_BSS_LIST pBssList = NULL;
+				dwResult = WlanGetNetworkBssList(m_wlanHandle,
+					&pIfInfo->InterfaceGuid,
+					&pNetwork->dot11Ssid,
+					pNetwork->dot11BssType,
+					pNetwork->bSecurityEnabled,
+					NULL,
+					&pBssList);
+				if (dwResult != ERROR_SUCCESS)
+				{
+					LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+				}
+				else
+				{
+					info.ulBssEntries = pBssList->dwNumberOfItems;
+
+					if (pBssList->dwNumberOfItems == 1)
+					{
+						info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
+					}
+
+					for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
+					{
+						PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
+
+						LOG_TRACE("\tEntry: %d", n);
+						LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
+						LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
+						LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
+						LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
+						LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
+						LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
+						LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
+
+						if (pConnectInfo)
+						{
+							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
+								pBssEntry->dot11Bssid,
+								sizeof(DOT11_MAC_ADDRESS)) == 0)
+							{
+								for (WifiInfo& wifi : m_vecAvailableWifi)  
+								{
+									if (wifi.bIsConnected)   //current ap is a hidden network
+									{
+										ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
+
+										wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+										wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+										wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+										
+										bSkip = TRUE;
+										break;
+									}
+								}
+
+								if (!bSkip)  //if not a hidden network
+								{
+									ASSERT(info.bIsConnected);
+
+									info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+									info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+									info.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+								}
+							}
+						}
+
+						//for (DWORD m = 0; m < pBssEntry->wlanRateSet.uRateSetLength; m++)
+						//{
+						//	if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
+						//	{
+						//		LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+						//	}
+						//	else
+						//	{
+						//		LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+						//	}
+						//}
+					}
+				}
+				if (pBssList)
+				{
+					WlanFreeMemory(pBssList);
+					pBssList = NULL;
+				}
+
+				if (bSkip)
+					continue;
 
 				m_vecAvailableWifi.push_back(info);
 			}
@@ -453,7 +478,7 @@ DWORD CWifiMgr::Connect(WifiInfo info, wchar_t* pProfileName)
 	}
 	wlanConnPara.dot11BssType = info.dot11BssType;				//dot11_BSS_type_any,I do not need it this time.       
 	//wlanConnPara.pDesiredBssidList = NULL;                          // the desired BSSID list is empty
-	//wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
+	wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
 
 	DWORD dwRes = 0;
 	if (ERROR_SUCCESS != (dwRes = WlanConnect(m_wlanHandle, &info.guidIf, &wlanConnPara, NULL)))
@@ -537,7 +562,7 @@ std::string ssid2hex(char* ssid)
 	return strHex;
 }
 
-DWORD CWifiMgr::Connect2(WifiInfo info, std::string pin, BOOL bAutoConnect)
+DWORD CWifiMgr::Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect)
 {
 	DWORD dwResult = 0;
 
@@ -547,9 +572,21 @@ DWORD CWifiMgr::Connect2(WifiInfo info, std::string pin, BOOL bAutoConnect)
 
 	err = rand_s(&number);
 
-	std::wstring wstrProfile = util_string::utf8string2wstring(std::string(info.szSSID));
-	std::wstring wstrSsid = wstrProfile;
-	std::string strHex = ssid2hex(info.szSSID);
+	std::wstring wstrProfile;
+	std::wstring wstrSsid;
+	std::string strHex;
+
+	if (strlen(info.szSSID) == 0)
+	{
+		wstrProfile = util_string::utf8string2wstring(ssid);
+		strHex = ssid2hex((char*)ssid.c_str());
+	}
+	else
+	{
+		wstrProfile = util_string::utf8string2wstring(std::string(info.szSSID));
+		strHex = ssid2hex(info.szSSID);
+	}
+	wstrSsid = wstrProfile;
 
 	int index = 2;
 	while (isProfileNameExists(wstrProfile))
@@ -713,13 +750,13 @@ DWORD CWifiMgr::DisConnect(DWORD dwIndexIf)
 	return dwResult;
 }
 
-DWORD CWifiMgr::Forget(CHAR* pszSSID)
+DWORD CWifiMgr::Forget(WCHAR* pwszProfileName)
 {
 	DWORD dwResult = 0;
 
 	for (const auto& info : m_vecAvailableWifi)
 	{
-		if (strcmp(pszSSID, info.szSSID) == 0)
+		if (wcscmp(pwszProfileName, info.wszProfileName) == 0)
 		{
 			dwResult = WlanDeleteProfile(m_wlanHandle, &info.guidIf, info.wszProfileName, NULL);
 			if (dwResult != ERROR_SUCCESS)

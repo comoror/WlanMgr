@@ -53,10 +53,10 @@ public:
 
 	DWORD	Rescan();
 	DWORD	Connect(WifiInfo info, wchar_t* pProfileName);
-	DWORD	Connect2(WifiInfo info, std::string pin, BOOL bAutoConnect = FALSE);
+	DWORD	Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = FALSE);
 	DWORD	Connect3(WifiInfo info);
 	DWORD	DisConnect(DWORD dwIndexIf = 0);
-	DWORD   Forget(CHAR* pszSSID);
+	DWORD   Forget(WCHAR* pwszProfileName);
 
 	SIZE_T	GetAvailableWifi();
 	BOOL	isConnected(DWORD dwIndexIf = 0);
