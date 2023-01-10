@@ -1,0 +1,749 @@
+﻿
+// WifiMgrDlg.cpp: 实现文件
+//
+
+#include "pch.h"
+#include "framework.h"
+#include "WifiMgr.h"
+#include "WifiMgrDlg.h"
+#include "afxdialogex.h"
+#include "CWifiMgr.h"
+#include "CWifiAuthDlg.h"
+
+#ifdef _DEBUG
+#define new DEBUG_NEW
+#endif
+
+// 添加MessageBoxTimeout支持
+extern "C"
+{
+	int WINAPI MessageBoxTimeoutA(IN HWND hWnd, IN LPCSTR lpText, IN LPCSTR lpCaption, IN UINT uType, IN WORD wLanguageId, IN DWORD dwMilliseconds);
+	int WINAPI MessageBoxTimeoutW(IN HWND hWnd, IN LPCWSTR lpText, IN LPCWSTR lpCaption, IN UINT uType, IN WORD wLanguageId, IN DWORD dwMilliseconds);
+};
+#ifdef UNICODE
+#define MessageBoxTimeout MessageBoxTimeoutW
+#else
+#define MessageBoxTimeout MessageBoxTimeoutA
+#endif
+
+static const char* notifyInfoACM[] = {
+	"wlan_notification_acm_start						 ",
+	"wlan_notification_acm_autoconf_enabled				 ",
+	"wlan_notification_acm_autoconf_disabled			 ",
+	"wlan_notification_acm_background_scan_enabled		 ",
+	"wlan_notification_acm_background_scan_disabled		 ",
+	"wlan_notification_acm_bss_type_change				 ",
+	"wlan_notification_acm_power_setting_change			 ",
+	"wlan_notification_acm_scan_complete				 ",
+	"wlan_notification_acm_scan_fail					 ",
+	"wlan_notification_acm_connection_start				 ",
+	"wlan_notification_acm_connection_complete			 ",
+	"wlan_notification_acm_connection_attempt_fail		 ",
+	"wlan_notification_acm_filter_list_change			 ",
+	"wlan_notification_acm_interface_arrival			 ",
+	"wlan_notification_acm_interface_removal			 ",
+	"wlan_notification_acm_profile_change				 ",
+	"wlan_notification_acm_profile_name_change			 ",
+	"wlan_notification_acm_profiles_exhausted			 ",
+	"wlan_notification_acm_network_not_available		 ",
+	"wlan_notification_acm_network_available			 ",
+	"wlan_notification_acm_disconnecting				 ",
+	"wlan_notification_acm_disconnected					 ",
+	"wlan_notification_acm_adhoc_network_state_change	 ",
+	"wlan_notification_acm_profile_unblocked			 ",
+	"wlan_notification_acm_screen_power_change			 ",
+	"wlan_notification_acm_profile_blocked				 ",
+	"wlan_notification_acm_scan_list_refresh			 ",
+	"wlan_notification_acm_operational_state_change		 ",
+	"wlan_notification_acm_end							 ",
+};
+
+static const char* notifyInfoMSM[] = {
+	"wlan_notification_msm_start						 ",
+	"wlan_notification_msm_associating					 ",
+	"wlan_notification_msm_associated					 ",
+	"wlan_notification_msm_authenticating				 ",
+	"wlan_notification_msm_connected					 ",
+	"wlan_notification_msm_roaming_start				 ",
+	"wlan_notification_msm_roaming_end					 ",
+	"wlan_notification_msm_radio_state_change			 ",
+	"wlan_notification_msm_signal_quality_change		 ",
+	"wlan_notification_msm_disassociating				 ",
+	"wlan_notification_msm_disconnected					 ",
+	"wlan_notification_msm_peer_join					 ",
+	"wlan_notification_msm_peer_leave					 ",
+	"wlan_notification_msm_adapter_removal				 ",
+	"wlan_notification_msm_adapter_operation_mode_change ",
+	"wlan_notification_msm_link_degraded				 ",
+	"wlan_notification_msm_link_improved				 ",
+	"wlan_notification_msm_end							 ",
+
+};
+
+void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
+{
+	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pData;
+	if (data == NULL)
+	{
+		return;
+	}
+
+	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
+
+	pThis->WriteLog(pData);
+
+	DWORD ncode = data->NotificationCode;
+	if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
+	{
+		if (ncode <= wlan_notification_acm_end)
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[ncode]);
+		}
+		else
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %d", ncode);
+		}
+
+		switch (ncode)
+		{
+		case wlan_notification_acm_scan_complete:
+		{
+		}
+			break;
+		case wlan_notification_acm_scan_list_refresh:
+		{
+			CWifiMgr::getInstance().GetAvailableWifi();
+			pThis->RefreshWifiList();
+		}
+			break;
+
+		case wlan_notification_acm_disconnecting:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+
+			LOG_TRACE("wlan_notification_acm_disconnecting: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
+		}
+			break;
+
+		case wlan_notification_acm_disconnected:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+
+			LOG_TRACE("wlan_notification_acm_disconnected: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
+		}
+			break;
+
+		case wlan_notification_acm_connection_start:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+
+			LOG_TRACE("wlan_notification_acm_connection_start: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
+		}
+			break;
+		case wlan_notification_acm_connection_attempt_fail:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+
+			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)",pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
+		}
+			break;
+
+		case wlan_notification_acm_connection_complete:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			
+			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)", pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
+
+			CWifiMgr::getInstance().GetAvailableWifi();
+			pThis->RefreshWifiList();
+		}
+		break;
+
+		//case wlan_notification_acm_profile_change:
+		//{
+		//  //pConnData is NULL
+		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+		// 
+		//	CWifiMgr::getInstance().GetAvailableWifi();
+		//	pThis->RefreshWifiList();
+		//}
+
+		default:
+			break;
+		}
+	}
+	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
+	{
+		if (ncode <= wlan_notification_msm_end)
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[ncode]);
+		}
+		else
+		{
+			//Windows 10 22H2 会出现ncode = 59
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %d", ncode);
+		}
+	}
+	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
+	{
+		switch (ncode)
+		{
+		case 1:
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeResultUpdate ");
+		}
+			break;
+		case 2:
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeAuthRestarted");
+		}
+			break;
+		case 3:
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeEventInvalid ");
+		}
+			break;
+		default:
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %d", ncode);
+		}
+	}
+	else
+	{
+		LOG_TRACE("source: 0x%08X", data->NotificationSource);
+	}
+}
+
+
+// 用于应用程序“关于”菜单项的 CAboutDlg 对话框
+
+class CAboutDlg : public CDialogEx
+{
+public:
+	CAboutDlg();
+
+// 对话框数据
+#ifdef AFX_DESIGN_TIME
+	enum { IDD = IDD_ABOUTBOX };
+#endif
+
+	protected:
+	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV 支持
+
+// 实现
+protected:
+	DECLARE_MESSAGE_MAP()
+};
+
+CAboutDlg::CAboutDlg() : CDialogEx(IDD_ABOUTBOX)
+{
+}
+
+void CAboutDlg::DoDataExchange(CDataExchange* pDX)
+{
+	CDialogEx::DoDataExchange(pDX);
+}
+
+BEGIN_MESSAGE_MAP(CAboutDlg, CDialogEx)
+END_MESSAGE_MAP()
+
+
+// CWifiMgrDlg 对话框
+
+
+
+CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
+	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent)
+{
+	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+}
+
+void CWifiMgrDlg::DoDataExchange(CDataExchange* pDX)
+{
+	CDialogEx::DoDataExchange(pDX);
+	DDX_Control(pDX, IDC_LIST2, m_listWifi);
+	DDX_Control(pDX, IDC_LIST1, m_listLog);
+}
+
+BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
+	ON_WM_SYSCOMMAND()
+	ON_WM_PAINT()
+	ON_WM_QUERYDRAGICON()
+	ON_BN_CLICKED(IDC_BUTTON_REFRESH, &CWifiMgrDlg::OnBnClickedButtonRefresh)
+	ON_BN_CLICKED(IDC_BUTTON_CONNECT, &CWifiMgrDlg::OnBnClickedButtonConnect)
+	ON_BN_CLICKED(IDC_BUTTON_FORGET, &CWifiMgrDlg::OnBnClickedButtonForget)
+	ON_BN_CLICKED(IDC_BUTTON_DISCONNECT, &CWifiMgrDlg::OnBnClickedButtonDisconnect)
+	ON_NOTIFY(NM_CUSTOMDRAW, IDC_LIST2, &CWifiMgrDlg::OnNMCustomdrawList2)
+END_MESSAGE_MAP()
+
+
+// CWifiMgrDlg 消息处理程序
+
+BOOL CWifiMgrDlg::OnInitDialog()
+{
+	CDialogEx::OnInitDialog();
+
+	// 将“关于...”菜单项添加到系统菜单中。
+
+	// IDM_ABOUTBOX 必须在系统命令范围内。
+	ASSERT((IDM_ABOUTBOX & 0xFFF0) == IDM_ABOUTBOX);
+	ASSERT(IDM_ABOUTBOX < 0xF000);
+
+	CMenu* pSysMenu = GetSystemMenu(FALSE);
+	if (pSysMenu != nullptr)
+	{
+		BOOL bNameValid;
+		CString strAboutMenu;
+		bNameValid = strAboutMenu.LoadString(IDS_ABOUTBOX);
+		ASSERT(bNameValid);
+		if (!strAboutMenu.IsEmpty())
+		{
+			pSysMenu->AppendMenu(MF_SEPARATOR);
+			pSysMenu->AppendMenu(MF_STRING, IDM_ABOUTBOX, strAboutMenu);
+		}
+	}
+
+	// 设置此对话框的图标。  当应用程序主窗口不是对话框时，框架将自动
+	//  执行此操作
+	SetIcon(m_hIcon, TRUE);			// 设置大图标
+	SetIcon(m_hIcon, FALSE);		// 设置小图标
+
+	// TODO: 在此添加额外的初始化代码
+	m_listWifi.SetExtendedStyle(m_listWifi.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+	int i = 0;
+	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 300);
+	m_listWifi.InsertColumn(i++, L"Profile", LVCFMT_LEFT, 300);
+	m_listWifi.InsertColumn(i++, L"连接状态", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"发送速率", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"自动连接", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 150);
+	m_listWifi.InsertColumn(i++, L"有密码", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"信号", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"Type", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"加密算法", LVCFMT_CENTER, 100);
+
+	m_listLog.SetExtendedStyle(m_listLog.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+	i = 0;
+	m_listLog.InsertColumn(i++, L"时间", LVCFMT_LEFT, 200);
+	m_listLog.InsertColumn(i++, L"Source", LVCFMT_LEFT, 500);
+	m_listLog.InsertColumn(i++, L"Event", LVCFMT_LEFT, 500);
+	m_listLog.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
+	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 200);
+	m_listLog.InsertColumn(i++, L"Reason", LVCFMT_LEFT, 400);
+
+	//start monitor Wifi status
+	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+
+	return TRUE;  // 除非将焦点设置到控件，否则返回 TRUE
+}
+
+void CWifiMgrDlg::OnSysCommand(UINT nID, LPARAM lParam)
+{
+	if ((nID & 0xFFF0) == IDM_ABOUTBOX)
+	{
+		CAboutDlg dlgAbout;
+		dlgAbout.DoModal();
+	}
+	else
+	{
+		CDialogEx::OnSysCommand(nID, lParam);
+	}
+}
+
+// 如果向对话框添加最小化按钮，则需要下面的代码
+//  来绘制该图标。  对于使用文档/视图模型的 MFC 应用程序，
+//  这将由框架自动完成。
+
+void CWifiMgrDlg::OnPaint()
+{
+	if (IsIconic())
+	{
+		CPaintDC dc(this); // 用于绘制的设备上下文
+
+		SendMessage(WM_ICONERASEBKGND, reinterpret_cast<WPARAM>(dc.GetSafeHdc()), 0);
+
+		// 使图标在工作区矩形中居中
+		int cxIcon = GetSystemMetrics(SM_CXICON);
+		int cyIcon = GetSystemMetrics(SM_CYICON);
+		CRect rect;
+		GetClientRect(&rect);
+		int x = (rect.Width() - cxIcon + 1) / 2;
+		int y = (rect.Height() - cyIcon + 1) / 2;
+
+		// 绘制图标
+		dc.DrawIcon(x, y, m_hIcon);
+	}
+	else
+	{
+		CDialogEx::OnPaint();
+	}
+}
+
+//当用户拖动最小化窗口时系统调用此函数取得光标
+//显示。
+HCURSOR CWifiMgrDlg::OnQueryDragIcon()
+{
+	return static_cast<HCURSOR>(m_hIcon);
+}
+
+
+
+void CWifiMgrDlg::OnBnClickedButtonRefresh()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	if (CWifiMgr::getInstance().Rescan())
+	{
+		MessageBox(_T("刷新失败！"), _T("无线管理"));
+	}
+	else
+	{
+		//MessageBox(_T("刷新成功，请等待列表刷新..."));
+		MessageBoxTimeout(this->m_hWnd, _T("正在刷新列表..."), _T("请等待..."), MB_OK, 0, 1000);
+	}
+}
+
+
+void CWifiMgrDlg::OnBnClickedButtonConnect()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	int index = m_listWifi.GetSelectionMark();
+	if (index == -1)
+	{
+		MessageBox(_T("未选中任何行"), _T("无线管理"));
+		return;
+	}
+	
+	WifiInfo info = CWifiMgr::getInstance().m_vecAvailableWifi[index];
+
+	if (info.bIsConnected)
+	{
+		MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
+		return;
+	}
+
+	if ((!info.bHasProfile))
+	{
+		if (info.bSecurityEnabled)
+		{
+			if (info.dot11DefaultAuthAlgorithm == 6)
+			{
+				MessageBox(_T("选中Wifi认证方法不支持，请联系IT管理员"), _T("无线管理"));
+				return;
+			}
+
+			CWifiAuthDlg dlg;
+			if (dlg.DoModal() != IDOK)
+			{
+				return;
+			}
+
+			std::string pin = util_string::wstring2utf8string(dlg.m_strPin.GetBuffer());
+			dlg.m_strPin.ReleaseBuffer();
+
+			if (CWifiMgr::getInstance().Connect2(info, pin, dlg.m_bAutoConn))
+			{
+				MessageBox(_T("操作失败！"), _T("无线管理"));
+			}
+			else
+			{
+				MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
+			}
+		}
+		else
+		{
+			if (CWifiMgr::getInstance().Connect3(info))
+			{
+				MessageBox(_T("操作失败！"), _T("无线管理"));
+			}
+			else
+			{
+				MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
+			}
+		}
+	}
+	else
+	{
+		if (CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+		{
+			MessageBox(_T("操作失败！"), _T("无线管理"));
+		}
+		else
+		{
+			MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
+		}
+	}
+}
+
+
+void CWifiMgrDlg::OnBnClickedButtonForget()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	int index = m_listWifi.GetSelectionMark();
+	if (index == -1)
+	{
+		MessageBox(_T("未选中任何行"), _T("无线管理"));
+		return;
+	}
+
+	WifiInfo info = CWifiMgr::getInstance().m_vecAvailableWifi[index];
+
+	if (!info.bHasProfile)
+	{
+		MessageBox(_T("选中Wifi未曾连接过"), _T("无线管理"));
+		return;
+	}
+
+	if (CWifiMgr::getInstance().Forget(info.szSSID))
+	{
+		MessageBox(_T("忘记失败！"), _T("无线管理"));
+	}
+}
+
+
+void CWifiMgrDlg::OnBnClickedButtonDisconnect()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	if (CWifiMgr::getInstance().isConnected(0))
+	{
+		if (CWifiMgr::getInstance().DisConnect(0))
+		{
+			MessageBox(_T("断开失败！"), _T("无线管理"));
+		}
+		else
+		{
+			MessageBoxTimeout(this->m_hWnd, _T("断开成功，请等待列表刷新..."), _T("请等待..."), MB_OK, 0, 1000);
+		}
+	}
+	else
+	{
+		MessageBox(_T("当前未连接！"), _T("无线管理"));
+	}
+}
+
+
+BOOL CWifiMgrDlg::DestroyWindow()
+{
+	// TODO: 在此添加专用代码和/或调用基类
+	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, false, NULL);
+
+	return CDialogEx::DestroyWindow();
+}
+
+void CWifiMgrDlg::WriteLog(PVOID pData)
+{
+	int i = m_listLog.GetItemCount();
+
+	CString strTime;
+	CString strSource;
+	CString strEvent;
+	CString strSsid;
+	CString strCode;
+	CString strReason;
+
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
+
+	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pData;
+	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+	DWORD ncode = data->NotificationCode;
+
+	switch (data->NotificationSource)
+	{
+	case WLAN_NOTIFICATION_SOURCE_ACM:	
+	{
+		strSource = _T("WLAN_NOTIFICATION_SOURCE_ACM");
+		if (ncode <= wlan_notification_acm_end)
+		{
+			strEvent.Format(_T("%hs"), notifyInfoACM[ncode]);
+		}
+		else
+		{
+			strEvent.Format(_T("%d"), ncode);
+		}
+	}
+	break;
+	case WLAN_NOTIFICATION_SOURCE_MSM:	
+	{
+		strSource = _T("WLAN_NOTIFICATION_SOURCE_MSM");
+		if (ncode <= wlan_notification_msm_end)
+		{
+			strEvent.Format(_T("%hs"), notifyInfoMSM[ncode]);
+		}
+		else
+		{
+			strEvent.Format(_T("%d"), ncode);
+		}
+	}
+	break;
+	case WLAN_NOTIFICATION_SOURCE_ONEX:	
+	{
+		strSource = _T("WLAN_NOTIFICATION_SOURCE_ONEX");
+		strEvent.Format(_T("%d"), ncode);
+	}
+	break;
+	default:
+	{
+		strSource = _T("Unknown");
+	}
+		break;
+	}
+	if ((WLAN_NOTIFICATION_SOURCE_ACM == data->NotificationSource) && pConnData)
+	{
+		if (ncode == wlan_notification_acm_connection_start ||
+			ncode == wlan_notification_acm_connection_complete ||
+			ncode == wlan_notification_acm_connection_attempt_fail ||
+			ncode == wlan_notification_acm_profile_change ||
+			ncode == wlan_notification_acm_profile_name_change ||
+			ncode == wlan_notification_acm_disconnecting ||
+			ncode == wlan_notification_acm_disconnected)
+		{
+			if (pConnData->dot11Ssid.uSSIDLength > 0 && pConnData->dot11Ssid.uSSIDLength < DOT11_SSID_MAX_LENGTH)
+			{
+				//获取SSID
+				char ucSSID[DOT11_SSID_MAX_LENGTH] = { 0 };
+				strcpy_s(ucSSID, (char*)pConnData->dot11Ssid.ucSSID);
+
+				strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(ucSSID)).c_str());
+				strCode.Format(_T("%d"), pConnData->wlanReasonCode);
+
+				WCHAR bufReason[MAX_PATH] = { 0 };
+				if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
+				{
+					LOG_TRACE("dwReasonCode: %ws", bufReason);
+					strReason = CString(bufReason);
+				}
+			}
+		}
+	}
+
+	m_listLog.InsertItem(i, strTime);
+	m_listLog.SetItemText(i, 1, strSource);
+	m_listLog.SetItemText(i, 2, strEvent);
+	m_listLog.SetItemText(i, 3, strSsid);
+	m_listLog.SetItemText(i, 4, strCode);
+	m_listLog.SetItemText(i, 5, strReason);
+
+	m_listLog.EnsureVisible(i, FALSE);
+}
+
+void CWifiMgrDlg::RefreshWifiList()
+{
+	int i = 0;
+	CString strIndex, strSsid, strSignal, strConnected, 
+		strAutoConn, strProfile, strSecurity, strType, 
+		strAuth, strCipher;
+
+	m_listWifi.DeleteAllItems();
+
+	for (const WifiInfo& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+	{
+		CString strTxRate, strRxRate, strFreq;
+
+		strIndex.Format(_T("%d"), i);
+		strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+		strSignal.Format(_T("%d"), info.ulSignalStrength);
+		strConnected.Format(_T("%hs"), info.bIsConnected ? "True" : "False");
+		strAutoConn.Format(_T("%hs"), info.bAutoConnect ? "True" : "False");
+		strProfile.Format(_T("%hs"), info.bHasProfile ? "True" : "False");
+		strSecurity.Format(_T("%hs"), info.bSecurityEnabled ? "True" : "False");
+		strType.Format(_T("%hs"), info.szType);
+
+		if (info.ulBssEntries == 1 || info.bIsConnected)
+		{
+			switch (info.ulFreqIndex)
+			{
+			case 2:	strFreq = _T("2.4G");	break;
+			case 5:	strFreq = _T("5G");	break;
+			case 6:	strFreq = _T("6G");	break;
+			default:
+				break;
+			}
+		}
+
+		if (info.bIsConnected)
+		{
+			strTxRate.Format(_T("%d M"), info.ulTxRateMbps);
+			strRxRate.Format(_T("%d M"), info.ulRxRateMbps);
+		}
+
+		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
+		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
+
+		int j = 1;
+		m_listWifi.InsertItem(i, strIndex);
+		m_listWifi.SetItemText(i, j++, strSsid);
+		m_listWifi.SetItemText(i, j++, info.wszProfileName);
+		m_listWifi.SetItemText(i, j++, strConnected);
+		m_listWifi.SetItemText(i, j++, strTxRate);
+		m_listWifi.SetItemText(i, j++, strRxRate);
+		m_listWifi.SetItemText(i, j++, strAutoConn);
+		m_listWifi.SetItemText(i, j++, strProfile);
+		m_listWifi.SetItemText(i, j++, strSecurity);
+		m_listWifi.SetItemText(i, j++, strSignal);
+		m_listWifi.SetItemText(i, j++, strType);
+		m_listWifi.SetItemText(i, j++, strFreq);
+		m_listWifi.SetItemText(i, j++, strAuth);
+		m_listWifi.SetItemText(i, j++, strCipher);
+		i++;
+	}
+
+}
+
+void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
+{
+	LPNMCUSTOMDRAW pNMCD = reinterpret_cast<LPNMCUSTOMDRAW>(pNMHDR);
+	// TODO: 在此添加控件通知处理程序代码
+	*pResult = 0;
+
+	NMLVCUSTOMDRAW* pLVCD = reinterpret_cast<NMLVCUSTOMDRAW*>(pNMHDR);
+	if (CDDS_PREPAINT == pLVCD->nmcd.dwDrawStage)
+	{
+		*pResult = CDRF_NOTIFYITEMDRAW;
+	}
+	else if (CDDS_ITEMPREPAINT == pLVCD->nmcd.dwDrawStage)
+	{
+		// This is the notification message for an item.  We'll request
+		// notifications before each subitem's prepaint stage.
+		*pResult = CDRF_NOTIFYSUBITEMDRAW;
+	}
+	else if ((CDDS_ITEMPREPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage)
+	{
+		COLORREF clrNewTextColor, clrNewBkColor;
+
+		int  nItem = static_cast<int>(pLVCD->nmcd.dwItemSpec);
+
+		//m_listWifi.GetItemText(nItem, 8);
+		//if (strTemp == _T("False"))
+		//{
+		//	clrNewTextColor = RGB(0, 0, 0);		//Set the text 
+		//	clrNewBkColor = RGB(255, 255, 0);
+		//	pLVCD->clrText = clrNewTextColor;
+		//	pLVCD->clrTextBk = clrNewBkColor;
+		//}
+		//else
+		//{
+		//	clrNewTextColor = RGB(0, 0, 0);		//Set the text 
+		//	clrNewBkColor = RGB(255, 255, 255);
+		//	pLVCD->clrText = clrNewTextColor;
+		//	pLVCD->clrTextBk = clrNewBkColor;
+		//}
+
+		//CString strTemp = m_listWifi.GetItemText(nItem, 3);
+
+		BOOL isConnected = CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected;
+		if (isConnected)
+		{
+			clrNewTextColor = RGB(0, 0, 0);		//Set the text 
+			clrNewBkColor = RGB(0, 255, 0);
+			pLVCD->clrText = clrNewTextColor;
+			pLVCD->clrTextBk = clrNewBkColor;
+		}
+		
+		// Tell Windows to paint the control itself.
+		*pResult = CDRF_DODEFAULT;
+	}
+}

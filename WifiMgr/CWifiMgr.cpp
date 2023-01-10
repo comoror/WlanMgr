@@ -1,0 +1,753 @@
+#include "pch.h"
+#include <algorithm>
+#include <stdlib.h>
+#include <sstream>
+#include <iomanip>
+#include "CWifiMgr.h"
+
+#pragma comment(lib, "Wlanapi.lib")
+
+CWifiMgr::CWifiMgr()
+{
+	LOG_TRACE("CWifiMgr");
+
+	DWORD dwRes = 0;
+	DWORD dwClientVersion = 2;   //2：Client version for Windows Vista and Windows Server 2008
+	DWORD dwCurVersion = 0;
+	if ((dwRes = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
+	{
+		LOG_TRACE("WlanOpenHandle() fail: %d", dwRes);
+		m_wlanHandle = NULL;
+	}
+	else
+	{
+		LOG_TRACE("WlanOpenHandle() ok.");
+	}
+}
+
+CWifiMgr::~CWifiMgr()
+{
+	LOG_TRACE("~CWifiMgr");
+
+	m_vecAvailableWifi.clear();
+	m_vecProfiles.clear();
+
+	if (m_wlanHandle != NULL)
+	{
+		WlanCloseHandle(m_wlanHandle, NULL);
+		m_wlanHandle = NULL;
+	}
+}
+
+DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool isRegister, PVOID pContext)
+{
+	if (m_wlanHandle == NULL)
+	{
+		LOG_TRACE("Invalid Wlan Hanle.");
+		return -1;
+	}
+
+	DWORD dwRes = 0;
+
+	if (isRegister)
+	{
+		// 注册消息通知回调
+		if ((dwRes = WlanRegisterNotification(m_wlanHandle,
+			WLAN_NOTIFICATION_SOURCE_ALL, TRUE,
+			WLAN_NOTIFICATION_CALLBACK(callbackfunc),
+			pContext, nullptr, nullptr)) != ERROR_SUCCESS)
+		{
+			LOG_TRACE("WlanRegisterNotification() register fail %d", dwRes);
+		}
+		else
+		{
+			LOG_TRACE("WlanRegisterNotification() register ok.");
+		}
+	}
+	else
+	{
+		if ((dwRes = WlanRegisterNotification(m_wlanHandle,
+			WLAN_NOTIFICATION_SOURCE_NONE, TRUE,
+			NULL,
+			NULL, nullptr, nullptr)) != ERROR_SUCCESS)// dispose wlan callback
+		{
+			LOG_TRACE("WlanRegisterNotification() unregister fail %d.", dwRes);
+		}
+		else
+		{
+			LOG_TRACE("WlanRegisterNotification() unregister ok.");
+		}
+	}
+	return dwRes;
+}
+
+bool compareFuncWifi(WifiInfo& info1, WifiInfo& info2)
+{
+	//if (info1.ulSignalStrength == info2.ulSignalStrength)
+	//{
+	//	if (strcmp(info1.szSSID, info2.szSSID) == 0)
+	//	{
+	//		return wcslen(info1.wszProfileName) > wcslen(info2.wszProfileName);
+	//	}
+	//	else
+	//	{
+	//		return (strstr(info1.szSSID, "5G") != NULL) ? true : false;
+	//	}
+	//}
+	return info1.ulSignalStrength > info2.ulSignalStrength;
+}
+
+SIZE_T CWifiMgr::GetAvailableWifi()
+{
+	DWORD dwResult = 0;
+	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
+
+	m_vecAvailableWifi.clear();
+	m_vecProfiles.clear();
+
+	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
+	if (dwResult != ERROR_SUCCESS)
+	{
+		LOG_TRACE("WlanEnumInterfaces() fail: %d", dwResult);
+		return 0;
+	}
+
+	if (pIfList->dwNumberOfItems == 0)// 网卡数为0
+	{
+		LOG_TRACE("no Wlan Device found");
+	}
+	else
+	{
+		for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
+		{
+			PWLAN_INTERFACE_INFO pIfInfo = (WLAN_INTERFACE_INFO*)&pIfList->InterfaceInfo[i];
+
+			PWLAN_AVAILABLE_NETWORK_LIST pNetworkList = NULL;
+			dwResult = WlanGetAvailableNetworkList(m_wlanHandle,
+				&pIfInfo->InterfaceGuid,
+				WLAN_AVAILABLE_NETWORK_INCLUDE_ALL_MANUAL_HIDDEN_PROFILES,
+				NULL,
+				&pNetworkList);
+
+			if (dwResult != ERROR_SUCCESS)
+			{
+				LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+				continue;
+			}
+
+			// variables used for WlanQueryInterfaces for opcode = wlan_intf_opcode_current_connection
+			PWLAN_CONNECTION_ATTRIBUTES pConnectInfo = NULL;
+			DWORD connectInfoSize = sizeof(WLAN_CONNECTION_ATTRIBUTES);
+			WLAN_OPCODE_VALUE_TYPE opCode = wlan_opcode_value_type_invalid;
+
+			// If interface state is connected, call WlanQueryInterface
+			// to get current connection attributes
+			if (pIfInfo->isState == wlan_interface_state_connected)
+			{
+				dwResult = WlanQueryInterface(m_wlanHandle,
+					&pIfInfo->InterfaceGuid,
+					wlan_intf_opcode_current_connection,
+					NULL,
+					&connectInfoSize,
+					(PVOID*)&pConnectInfo,
+					&opCode);
+
+				if (dwResult != ERROR_SUCCESS)
+				{
+					LOG_TRACE("WlanQueryInterface() fail: %hs.", dwResult);
+				}
+			}
+
+			PWLAN_PROFILE_INFO_LIST pProfileList = NULL;
+			dwResult = WlanGetProfileList(m_wlanHandle,
+				&pIfInfo->InterfaceGuid,
+				NULL,
+				&pProfileList);
+			if (dwResult == ERROR_SUCCESS)
+			{
+				for (DWORD j = 0; j < pProfileList->dwNumberOfItems; j++)
+				{
+					WifiProfile profile = { 0 };
+					profile.indexIf = i;
+					wcscpy_s(profile.wszProfileName, pProfileList->ProfileInfo[j].strProfileName);
+
+					m_vecProfiles.push_back(profile);
+				}
+			}
+			if (pProfileList)
+			{
+				WlanFreeMemory(pProfileList);
+				pProfileList = NULL;
+			}
+
+			LOG_TRACE("Interface: %d", i);
+
+			for (DWORD j = 0; j < pNetworkList->dwNumberOfItems; j++)
+			{
+				PWLAN_AVAILABLE_NETWORK pNetwork = &pNetworkList->Network[j];
+
+				//获取SSID
+				char ucSSID[DOT11_SSID_MAX_LENGTH + 1] = { 0 };
+				memcpy(ucSSID, pNetwork->dot11Ssid.ucSSID, pNetwork->dot11Ssid.uSSIDLength);
+				//utf8ToUnicode(info.cstrSSID, ssid);
+
+				bool bAlreadyExist = false;
+				for (const WifiInfo& info : m_vecAvailableWifi)
+				{
+					if (strcmp(info.szSSID, ucSSID) == 0)
+					{
+						LOG_TRACE("Already Exist: %hs.", info.szSSID);
+						bAlreadyExist = TRUE;
+					}
+				}
+				if (bAlreadyExist)
+					continue;
+
+				LOG_TRACE("Network: %d", j);
+				LOG_TRACE("Length:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
+				//LOG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
+				//LOG_TRACE("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
+				//LOG_TRACE("\tHas Profile: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? "True" : "False");
+				//LOG_TRACE("\tConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				//LOG_TRACE("\tSecurityEnabled: %hs", (pNetwork->bSecurityEnabled) ? "True" : "False");
+				LOG_TRACE("NetworkConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				if (!pNetwork->bNetworkConnectable)
+				{
+					LOG_TRACE("wlanNotConnectableReason: %d", pNetwork->wlanNotConnectableReason);
+					continue;
+				}
+
+				WifiInfo info = { 0 };
+
+				info.indexIf = i;
+				info.guidIf = pIfInfo->InterfaceGuid;
+
+				wcscpy_s(info.wszProfileName, pNetwork->strProfileName);
+				strcpy_s(info.szSSID, ucSSID);
+
+				for (DWORD n = 0; n < pNetwork->uNumberOfPhyTypes; n++)
+				{
+					switch (pNetwork->dot11PhyTypes[n])
+					{
+					case dot11_phy_type_ofdm:	// = 4,   // 11a
+						strcpy_s(info.szType, "WiFi 2");
+						break;
+					case dot11_phy_type_hrdsss:	// = 5,   // 11b
+						strcpy_s(info.szType, "WiFi 1");
+						break;
+					case dot11_phy_type_erp:	// = 6,   // 11g
+						strcpy_s(info.szType, "WiFi 3");
+						break;
+					case dot11_phy_type_ht:		// = 7,   // 11n
+						strcpy_s(info.szType, "WiFi 4");
+						break;
+					case dot11_phy_type_vht:	// = 8,   // 11ac
+						strcpy_s(info.szType, "WiFi 5");
+						break;
+					case dot11_phy_type_dmg:	// = 9,   // 11ad
+						strcpy_s(info.szType, "WiGig");
+						break;
+					case dot11_phy_type_he:		// = 10,  // 11ax
+						strcpy_s(info.szType, "WiFi 6");
+						break;
+					default:
+						break;
+					}
+					LOG_TRACE("\tdot11PhyTypes:%d", pNetwork->dot11PhyTypes[n]);
+					break;
+				}
+
+				PWLAN_BSS_LIST pBssList = NULL;
+				dwResult = WlanGetNetworkBssList(m_wlanHandle,
+					&pIfInfo->InterfaceGuid,
+					&pNetwork->dot11Ssid,
+					pNetwork->dot11BssType,
+					pNetwork->bSecurityEnabled,
+					NULL,
+					&pBssList);
+				if (dwResult != ERROR_SUCCESS)
+				{
+					LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+				}
+				else
+				{
+					info.ulBssEntries = pBssList->dwNumberOfItems;
+					if (pBssList->dwNumberOfItems == 1)
+					{
+						info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
+					}
+
+					for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
+					{
+						PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
+
+						LOG_TRACE("\tEntry: %d", n);
+						LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
+						LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
+						LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
+						LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
+						LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
+						LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
+						LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
+						
+						if (pConnectInfo)
+						{
+							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
+								pBssEntry->dot11Bssid,
+								sizeof(DOT11_MAC_ADDRESS)) == 0)
+							{
+								info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+								info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+								info.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+							}
+						}
+
+						for (DWORD m = 0; m < pBssEntry->wlanRateSet.uRateSetLength; m++)
+						{
+							if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
+							{
+								LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+							}
+							else
+							{
+								LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+							}
+						}
+					}
+				}
+				if (pBssList)
+				{
+					WlanFreeMemory(pBssList);
+					pBssList = NULL;
+				}
+
+				info.ulSignalStrength = pNetwork->wlanSignalQuality;
+				info.bIsConnected = (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? TRUE : FALSE;
+				info.bHasProfile = (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? TRUE : FALSE;
+				info.bNetworkConnectable = (pNetwork->bNetworkConnectable) ? TRUE : FALSE;
+				info.bSecurityEnabled = (pNetwork->bSecurityEnabled) ? TRUE : FALSE;
+
+				info.dot11BssType = pNetwork->dot11BssType;
+				info.dot11DefaultAuthAlgorithm = pNetwork->dot11DefaultAuthAlgorithm;
+				info.dot11DefaultCipherAlgorithm = pNetwork->dot11DefaultCipherAlgorithm;
+
+				if (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE)
+				{
+					PWCHAR pXmlContent = NULL;
+					if (ERROR_SUCCESS != (dwResult = WlanGetProfile(m_wlanHandle,
+						&pIfInfo->InterfaceGuid, pNetwork->strProfileName, NULL, &pXmlContent, NULL, NULL)))
+					{
+						LOG_TRACE("WlanGetProfile() failed: %d", dwResult);
+						info.bAutoConnect = FALSE;
+					}
+					else
+					{
+						std::wstring cstrXml(pXmlContent);
+
+						size_t n = cstrXml.find(L"<connectionMode>manual</connectionMode>");
+						info.bAutoConnect = (n != std::wstring::npos) ? FALSE : TRUE;
+					}
+					if (pXmlContent)
+					{
+						WlanFreeMemory(pXmlContent);
+						pXmlContent = NULL;
+					}
+				}
+
+				m_vecAvailableWifi.push_back(info);
+			}
+
+			if (pConnectInfo != NULL) {
+				WlanFreeMemory(pConnectInfo);
+				pConnectInfo = NULL;
+			}
+
+			if (pNetworkList)
+			{
+				WlanFreeMemory(pNetworkList);
+				pNetworkList = NULL;
+			}
+		}
+	}
+
+	if (pIfList)
+	{
+		WlanFreeMemory(pIfList);
+		pIfList = NULL;
+	}
+
+	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
+
+	return m_vecAvailableWifi.size();
+}
+
+DWORD CWifiMgr::Rescan()
+{
+	if (m_wlanHandle == NULL)
+	{
+		LOG_TRACE("Invalid Wlan Hanle.");
+		return -1;
+	}
+
+	DWORD dwResult = 0;
+	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
+
+	//获取Wlan的网卡接口数据
+	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
+	if (dwResult != ERROR_SUCCESS)
+	{
+		return dwResult;
+	}
+
+	if (pIfList->dwNumberOfItems == 0)// 网卡数为0
+	{
+		LOG_TRACE("no Wlan Device found");
+		WlanFreeMemory(pIfList);
+		pIfList = NULL;
+
+		return -2;
+	}
+
+	for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++) //遍历每个网卡
+	{
+		PWLAN_INTERFACE_INFO pIfInfo = (WLAN_INTERFACE_INFO*)&pIfList->InterfaceInfo[i];
+
+		// 向无线网卡发送探测请求，WlanScan探测会在4秒内陆续更新WIFIList
+		dwResult = WlanScan(m_wlanHandle, (const GUID*)(&pIfInfo->InterfaceGuid), NULL, NULL, NULL);
+		if (dwResult != ERROR_SUCCESS)
+		{
+			LOG_TRACE("WlanScan() failed %d: %d", i, dwResult);
+		}
+		else
+		{
+			LOG_TRACE("WlanScan() ok %d", i);
+		}
+	}
+	WlanFreeMemory(pIfList);
+	pIfList = NULL;
+
+	return 0;
+}
+
+DWORD CWifiMgr::Connect(WifiInfo info, wchar_t* pProfileName)
+{
+	WLAN_CONNECTION_PARAMETERS wlanConnPara;
+	memset(&wlanConnPara, 0, sizeof(wlanConnPara));
+
+	DOT11_SSID ssid = { 0 };
+
+	if (wcslen(pProfileName) > 0)
+	{
+		wlanConnPara.wlanConnectionMode = wlan_connection_mode_profile; //YES,WE CONNECT AP VIA THE PROFILE
+		wlanConnPara.strProfile = pProfileName;                // set the profile name
+		wlanConnPara.pDot11Ssid = NULL;                                 // SET SSID NULL
+	}
+	else
+	{
+		wlanConnPara.wlanConnectionMode = wlan_connection_mode_discovery_secure;
+		wlanConnPara.strProfile = NULL;  
+
+		memcpy(ssid.ucSSID, info.szSSID, strlen(info.szSSID));
+		ssid.uSSIDLength = strlen(info.szSSID);
+		wlanConnPara.pDot11Ssid = &ssid;
+	}
+	wlanConnPara.dot11BssType = info.dot11BssType;				//dot11_BSS_type_any,I do not need it this time.       
+	//wlanConnPara.pDesiredBssidList = NULL;                          // the desired BSSID list is empty
+	//wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
+
+	DWORD dwRes = 0;
+	if (ERROR_SUCCESS != (dwRes = WlanConnect(m_wlanHandle, &info.guidIf, &wlanConnPara, NULL)))
+	{
+		WCHAR bufReason[MAX_PATH] = { 0 };
+		if (ERROR_SUCCESS == WlanReasonCodeToString(dwRes, MAX_PATH, bufReason, NULL))
+		{
+			LOG_TRACE("WlanConnect() failed(%d): %ws", dwRes, bufReason);
+		}
+		else
+		{
+			LOG_TRACE("WlanConnect() failed: %d", dwRes);
+		}
+	}
+	else
+	{
+		LOG_TRACE("WlanConnect() ok: %hs", info.szSSID);
+	}
+
+	return dwRes;
+}
+
+const wchar_t formatProfile[] =
+L"<?xml version=\"1.0\"?>"\
+"<WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\">"\
+"<name>%ws</name>"\
+"<SSIDConfig>"\
+"<SSID>"\
+"<hex>%hs</hex>"\
+"</SSID>"\
+"</SSIDConfig>"\
+"<connectionType>ESS</connectionType>"\
+"<connectionMode>%hs</connectionMode>"\
+"<MSM>"\
+"<security>"\
+"<authEncryption>"\
+"<authentication>WPA2PSK</authentication>"\
+"<encryption>AES</encryption>"\
+"<useOneX>false</useOneX>"\
+"</authEncryption>"\
+"<sharedKey>"\
+"<keyType>passPhrase</keyType>"\
+"<protected>false</protected>"\
+"<keyMaterial>%hs</keyMaterial>"\
+"</sharedKey>"\
+"</security>"\
+"</MSM>"\
+"<MacRandomization xmlns = \"http://www.microsoft.com/networking/WLAN/profile/v3\">"\
+"<enableRandomization>false</enableRandomization>"\
+"<randomizationSeed>%u</randomizationSeed>"\
+"</MacRandomization>"\
+"</WLANProfile>"\
+;
+
+bool CWifiMgr::isProfileNameExists(std::wstring wstrProfile)
+{
+	for (const auto& profile : m_vecProfiles)
+	{
+		if (profile.indexIf == profile.indexIf)
+		{
+			if (wstrProfile.compare(profile.wszProfileName) == 0)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+std::string ssid2hex(char* ssid)
+{
+	std::string strHex;
+	char hex[MAX_PATH] = { 0 };
+	for (size_t i = 0; i < strlen(ssid); i++)
+	{
+		sprintf_s(hex, "%.2X", (unsigned char)ssid[i]);
+		strHex += hex;
+	}
+
+	return strHex;
+}
+
+DWORD CWifiMgr::Connect2(WifiInfo info, std::string pin, BOOL bAutoConnect)
+{
+	DWORD dwResult = 0;
+
+	wchar_t wszProfileXml[1024] = { 0 };
+	unsigned int    number;
+	errno_t         err;
+
+	err = rand_s(&number);
+
+	std::wstring wstrProfile = util_string::utf8string2wstring(std::string(info.szSSID));
+	std::wstring wstrSsid = wstrProfile;
+	std::string strHex = ssid2hex(info.szSSID);
+
+	int index = 2;
+	while (isProfileNameExists(wstrProfile))
+	{
+		wstrProfile = wstrSsid + std::wstring(L" ") + std::to_wstring(index++);
+	}
+
+	swprintf_s(wszProfileXml,
+		formatProfile,
+		wstrProfile.c_str(),
+		strHex.c_str(),   
+//		wstrSsid.c_str(),   //中文名称热点不支持ssid
+		bAutoConnect?"auto":"manual",
+		pin.c_str(),
+		number);
+
+	DWORD dwReasonCode = 0;
+	dwResult = WlanSetProfile(m_wlanHandle,
+		&info.guidIf,
+		0,
+		wszProfileXml,
+		NULL,
+		TRUE,
+		NULL,
+		&dwReasonCode);
+
+	if (dwResult != ERROR_SUCCESS)
+	{
+		switch (dwResult)
+		{
+		case ERROR_ACCESS_DENIED:		LOG_TRACE("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
+		case ERROR_ALREADY_EXISTS:		LOG_TRACE("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
+		case ERROR_INVALID_PARAMETER:	LOG_TRACE("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
+		case ERROR_NO_MATCH:			LOG_TRACE("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
+		case ERROR_BAD_PROFILE:			LOG_TRACE("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
+		default:
+			LOG_TRACE("WlanSetProfile() fail: %d", dwResult);
+		}
+		
+		WCHAR bufReason[MAX_PATH] = { 0 };
+		if (ERROR_SUCCESS == WlanReasonCodeToString(dwReasonCode, MAX_PATH, bufReason, NULL))
+		{
+			LOG_TRACE("dwReasonCode: %ws", bufReason);
+		}
+		return dwResult;
+	}
+
+	wchar_t wszProfileName[MAX_PATH] = { 0 };
+	swprintf_s(wszProfileName, L"%ws", wstrProfile.c_str());
+
+	return Connect(info, wszProfileName);
+}
+
+const wchar_t formatProfile2[] =
+L"<?xml version=\"1.0\"?>"\
+"<WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\">"\
+"<name>%ws</name>"\
+"<SSIDConfig>"\
+"<SSID>"\
+"<hex>%hs</hex>"\
+"</SSID>"\
+"</SSIDConfig>"\
+"<connectionType>ESS</connectionType>"\
+"<connectionMode>manual</connectionMode>"\
+"<MSM>"\
+"<security>"\
+"<authEncryption>"\
+"<authentication>open</authentication>"\
+"<encryption>none</encryption>"\
+"<useOneX>false</useOneX>"\
+"</authEncryption>"\
+"</security>"\
+"</MSM>"\
+"<MacRandomization xmlns = \"http://www.microsoft.com/networking/WLAN/profile/v3\">"\
+"<enableRandomization>false</enableRandomization>"\
+"<randomizationSeed>%u</randomizationSeed>"\
+"</MacRandomization>"\
+"</WLANProfile>"\
+;
+
+DWORD CWifiMgr::Connect3(WifiInfo info)
+{
+	DWORD dwResult = 0;
+
+	wchar_t wszProfileXml[1024] = { 0 };
+	unsigned int    number;
+	errno_t         err;
+
+	err = rand_s(&number);
+
+	std::wstring wstrProfile = util_string::utf8string2wstring(std::string(info.szSSID));
+	std::wstring wstrSsid = wstrProfile;
+	std::string strHex = ssid2hex(info.szSSID);
+
+	int index = 2;
+	while (isProfileNameExists(wstrProfile))
+	{
+		wstrProfile = wstrSsid + std::wstring(L" ") + std::to_wstring(index++);
+	}
+
+	swprintf_s(wszProfileXml,
+		formatProfile2,
+		wstrProfile.c_str(),
+		strHex.c_str(),   
+		number);
+
+	DWORD dwReasonCode = 0;
+	dwResult = WlanSetProfile(m_wlanHandle,
+		&info.guidIf,
+		0,
+		wszProfileXml,
+		NULL,
+		TRUE,
+		NULL,
+		&dwReasonCode);
+
+	if (dwResult != ERROR_SUCCESS)
+	{
+		switch (dwResult)
+		{
+		case ERROR_ACCESS_DENIED:		LOG_TRACE("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
+		case ERROR_ALREADY_EXISTS:		LOG_TRACE("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
+		case ERROR_INVALID_PARAMETER:	LOG_TRACE("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
+		case ERROR_NO_MATCH:			LOG_TRACE("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
+		case ERROR_BAD_PROFILE:			LOG_TRACE("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
+		default:
+			LOG_TRACE("WlanSetProfile() fail: %d", dwResult);
+		}
+		
+		WCHAR bufReason[MAX_PATH] = { 0 };
+		if (ERROR_SUCCESS == WlanReasonCodeToString(dwReasonCode, MAX_PATH, bufReason, NULL))
+		{
+			LOG_TRACE("dwReasonCode: %ws", bufReason);
+		}
+		return dwResult;
+	}
+
+	wchar_t wszProfileName[MAX_PATH] = { 0 };
+	swprintf_s(wszProfileName, L"%ws", wstrProfile.c_str());
+
+	return Connect(info, wszProfileName);
+}
+
+DWORD CWifiMgr::DisConnect(DWORD dwIndexIf)
+{
+	DWORD dwResult = 0;
+
+	for (const auto& info:m_vecAvailableWifi)
+	{
+		if (dwIndexIf == info.indexIf)
+		{
+			dwResult = WlanDisconnect(m_wlanHandle, &info.guidIf, NULL);
+			if (dwResult != ERROR_SUCCESS)
+			{
+				LOG_TRACE("WlanDisconnect() fail: %d", dwResult);
+			}
+			break;
+		}
+	}
+
+	return dwResult;
+}
+
+DWORD CWifiMgr::Forget(CHAR* pszSSID)
+{
+	DWORD dwResult = 0;
+
+	for (const auto& info : m_vecAvailableWifi)
+	{
+		if (strcmp(pszSSID, info.szSSID) == 0)
+		{
+			dwResult = WlanDeleteProfile(m_wlanHandle, &info.guidIf, info.wszProfileName, NULL);
+			if (dwResult != ERROR_SUCCESS)
+			{
+				LOG_TRACE("WlanDeleteProfile() fail: %d", dwResult);
+			}
+			break;
+		}
+	}
+	
+	return dwResult;
+}
+
+BOOL CWifiMgr::isConnected(DWORD dwIndexIf)
+{
+	BOOL bResult = FALSE;
+
+	for (const auto& info : m_vecAvailableWifi)
+	{
+		if (dwIndexIf == info.indexIf)
+		{
+			if (info.bIsConnected)
+			{
+				bResult = TRUE;
+				break;
+			}
+		}
+	}
+
+	return bResult;
+}

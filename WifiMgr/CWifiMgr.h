@@ -1,0 +1,72 @@
+#pragma once
+
+#include <wlanapi.h>
+#include <vector>
+#include <string>
+
+typedef struct _WifiInfo
+{
+	DWORD	indexIf;
+	GUID	guidIf;
+
+	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
+	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
+	CHAR	szType[16];
+	BOOL	bIsConnected;
+	BOOL	bAutoConnect;
+	BOOL	bHasProfile;
+	BOOL	bNetworkConnectable;
+	BOOL	bSecurityEnabled;
+	ULONG	ulSignalStrength;
+
+	ULONG	ulBssEntries;
+	ULONG	ulFreqIndex;	//2 2.4G, 5 5G, 6  6G
+	ULONG	ulTxRateMbps;
+	ULONG	ulRxRateMbps;
+
+	DOT11_BSS_TYPE			dot11BssType;
+	DOT11_AUTH_ALGORITHM	dot11DefaultAuthAlgorithm;
+	DOT11_CIPHER_ALGORITHM	dot11DefaultCipherAlgorithm;
+}WifiInfo, *PWifiInfo;
+
+typedef struct _WifiProfile
+{
+	DWORD	indexIf;
+	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
+}WifiProfile, *PWifiProfile;
+
+class CWifiMgr
+{
+public:
+	static CWifiMgr& getInstance()
+	{
+		static CWifiMgr _singleInstance;
+		return _singleInstance;
+	}
+
+private:
+	CWifiMgr();
+	~CWifiMgr();
+
+public:
+	DWORD	RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool bRegister, PVOID pContext);
+
+	DWORD	Rescan();
+	DWORD	Connect(WifiInfo info, wchar_t* pProfileName);
+	DWORD	Connect2(WifiInfo info, std::string pin, BOOL bAutoConnect = FALSE);
+	DWORD	Connect3(WifiInfo info);
+	DWORD	DisConnect(DWORD dwIndexIf = 0);
+	DWORD   Forget(CHAR* pszSSID);
+
+	SIZE_T	GetAvailableWifi();
+	BOOL	isConnected(DWORD dwIndexIf = 0);
+
+	std::vector<WifiInfo> m_vecAvailableWifi;
+	std::vector<WifiProfile> m_vecProfiles;
+
+private:
+	HANDLE	m_wlanHandle;
+
+	bool isProfileNameExists(std::wstring wstrProfile);
+};
+
