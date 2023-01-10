@@ -77,7 +77,14 @@ static const char* notifyInfoMSM[] = {
 	"wlan_notification_msm_link_degraded				 ",
 	"wlan_notification_msm_link_improved				 ",
 	"wlan_notification_msm_end							 ",
+};
 
+static const char* notifyInfoONEX[] = {
+	"wlan_notification_onex_start						 ",
+	"OneXNotificationTypeResultUpdate					 ",
+	"OneXNotificationTypeAuthRestarted					 ",
+	"OneXNotificationTypeEventInvalid				 ",
+	"wlan_notification_onex_end					 ",
 };
 
 void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
@@ -186,24 +193,12 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
 	}
 	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
 	{
-		switch (ncode)
+		if ((ncode <= 3) && (ncode >= 1))
 		{
-		case 1:
-		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeResultUpdate ");
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[ncode]);
 		}
-			break;
-		case 2:
+		else
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeAuthRestarted");
-		}
-			break;
-		case 3:
-		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: OneXNotificationTypeEventInvalid ");
-		}
-			break;
-		default:
 			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %d", ncode);
 		}
 	}
@@ -312,7 +307,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	int i = 0;
 	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 300);
-	m_listWifi.InsertColumn(i++, L"Profile", LVCFMT_LEFT, 300);
+	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 300);
 	m_listWifi.InsertColumn(i++, L"连接状态", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"发送速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
@@ -322,6 +317,8 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.InsertColumn(i++, L"信号", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"Type", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"连接质量", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"强度", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"加密算法", LVCFMT_CENTER, 100);
 
@@ -594,7 +591,14 @@ void CWifiMgrDlg::WriteLog(PVOID pData)
 	case WLAN_NOTIFICATION_SOURCE_ONEX:	
 	{
 		strSource = _T("WLAN_NOTIFICATION_SOURCE_ONEX");
-		strEvent.Format(_T("%d"), ncode);
+		if ((ncode <= 3) && (ncode >= 1))
+		{
+			strEvent.Format(_T("%hs"), notifyInfoONEX[ncode]);
+		}
+		else
+		{
+			strEvent.Format(_T("%d"), ncode);
+		}
 	}
 	break;
 	default:
@@ -647,7 +651,7 @@ void CWifiMgrDlg::RefreshWifiList()
 	int i = 0;
 	CString strIndex, strSsid, strSignal, strConnected, 
 		strAutoConn, strProfile, strSecurity, strType, 
-		strAuth, strCipher;
+		strQuality, strRssi, strAuth, strCipher;
 
 	m_listWifi.DeleteAllItems();
 
@@ -656,7 +660,14 @@ void CWifiMgrDlg::RefreshWifiList()
 		CString strTxRate, strRxRate, strFreq;
 
 		strIndex.Format(_T("%d"), i);
-		strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+		if (strlen(info.szSSID) == 0)
+		{
+			strSsid = _T("隐藏的网络");
+		}
+		else
+		{
+			strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+		}
 		strSignal.Format(_T("%d"), info.ulSignalStrength);
 		strConnected.Format(_T("%hs"), info.bIsConnected ? "True" : "False");
 		strAutoConn.Format(_T("%hs"), info.bAutoConnect ? "True" : "False");
@@ -664,7 +675,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		strSecurity.Format(_T("%hs"), info.bSecurityEnabled ? "True" : "False");
 		strType.Format(_T("%hs"), info.szType);
 
-		if (info.ulBssEntries == 1 || info.bIsConnected)
+//		if (info.ulBssEntries == 1 || info.bIsConnected)
 		{
 			switch (info.ulFreqIndex)
 			{
@@ -686,6 +697,8 @@ void CWifiMgrDlg::RefreshWifiList()
 		//	strFreq.Format(_T("%d ch"), info.ulBssEntries);
 		//}
 
+		strQuality.Format(_T("%d"), info.ulLinkQuality);
+		strRssi.Format(_T("%d dBm"), info.lRssi);
 		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
 		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
 
@@ -702,6 +715,8 @@ void CWifiMgrDlg::RefreshWifiList()
 		m_listWifi.SetItemText(i, j++, strSignal);
 		m_listWifi.SetItemText(i, j++, strType);
 		m_listWifi.SetItemText(i, j++, strFreq);
+		m_listWifi.SetItemText(i, j++, strQuality);
+		m_listWifi.SetItemText(i, j++, strRssi);
 		m_listWifi.SetItemText(i, j++, strAuth);
 		m_listWifi.SetItemText(i, j++, strCipher);
 		i++;
@@ -753,8 +768,7 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 
 		if (nItem < CWifiMgr::getInstance().m_vecAvailableWifi.size())
 		{
-			BOOL isConnected = CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected;
-			if (isConnected)
+			if (CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected)
 			{
 				clrNewTextColor = RGB(0, 0, 0);		//Set the text 
 				clrNewBkColor = RGB(0, 255, 0);

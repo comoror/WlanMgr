@@ -19,7 +19,8 @@ typedef struct _WifiInfo
 	BOOL	bSecurityEnabled;
 	ULONG	ulSignalStrength;
 
-	ULONG	ulBssEntries;
+	ULONG	ulLinkQuality;
+	LONG	lRssi;
 	ULONG	ulFreqIndex;	//2 2.4G, 5 5G, 6  6G
 	ULONG	ulTxRateMbps;
 	ULONG	ulRxRateMbps;

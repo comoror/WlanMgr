@@ -305,12 +305,14 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				}
 				else
 				{
-					info.ulBssEntries = pBssList->dwNumberOfItems;
+					//info.ulBssEntries = pBssList->dwNumberOfItems;
 
-					if (pBssList->dwNumberOfItems == 1)
-					{
-						info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
-					}
+					//if (pBssList->dwNumberOfItems == 1)
+					//{
+					//	info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
+					//}
+
+					ULONG uMaxLinkQuality = 0;
 
 					for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
 					{
@@ -325,6 +327,15 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 						LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
 						LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
 
+						if (pBssEntry->uLinkQuality > uMaxLinkQuality)
+						{
+							info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+							info.ulLinkQuality = pBssEntry->uLinkQuality;
+							info.lRssi = pBssEntry->lRssi;
+
+							uMaxLinkQuality = pBssEntry->uLinkQuality;
+						}
+
 						if (pConnectInfo)
 						{
 							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
@@ -338,6 +349,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 										ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
 
 										wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+										wifi.ulLinkQuality = pBssEntry->uLinkQuality;
+										wifi.lRssi = pBssEntry->lRssi;
+
 										wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
 										wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
 										
@@ -351,6 +365,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 									ASSERT(info.bIsConnected);
 
 									info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+									info.ulLinkQuality = pBssEntry->uLinkQuality;
+									info.lRssi = pBssEntry->lRssi;
+
 									info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
 									info.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
 								}
