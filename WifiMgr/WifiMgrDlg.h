@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "CChannelDlg.h"
 
 // CWifiMgrDlg 对话框
 class CWifiMgrDlg : public CDialogEx
@@ -15,6 +16,8 @@ public:
 
 	void WriteLog(PVOID pData);
 	void RefreshWifiList();
+
+	CString m_strSsidSelected;
 
 // 对话框数据
 #ifdef AFX_DESIGN_TIME
@@ -28,6 +31,7 @@ public:
 // 实现
 protected:
 	HICON m_hIcon;
+	CChannelDlg* m_pDlgChannel;
 
 	// 生成的消息映射函数
 	virtual BOOL OnInitDialog();
@@ -44,4 +48,6 @@ public:
 	CListCtrl m_listLog;
 	virtual BOOL DestroyWindow();
 	afx_msg void OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnBnClickedButtonChannel();
 };

@@ -97,6 +97,11 @@ bool compareFuncWifi(WifiInfo& info1, WifiInfo& info2)
 	return info1.ulSignalStrength > info2.ulSignalStrength;
 }
 
+bool compareFuncChannel(WifiChannel& ch1, WifiChannel& ch2)
+{
+	return ch1.ulLinkQuality > ch2.ulLinkQuality;
+}
+
 SIZE_T CWifiMgr::GetAvailableWifi()
 {
 	DWORD dwResult = 0;
@@ -104,6 +109,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 	m_vecAvailableWifi.clear();
 	m_vecProfiles.clear();
+	m_mapChannels.clear();
 
 	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
 	if (dwResult != ERROR_SUCCESS)
@@ -118,6 +124,8 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	}
 	else
 	{
+		DWORD index = 0;
+
 		for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
 		{
 			PWLAN_INTERFACE_INFO pIfInfo = (WLAN_INTERFACE_INFO*)&pIfList->InterfaceInfo[i];
@@ -225,36 +233,39 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				wcscpy_s(info.wszProfileName, pNetwork->strProfileName);
 				strcpy_s(info.szSSID, ucSSID);
 
+				info.nProtos = pNetwork->uNumberOfPhyTypes;
+				strcpy_s(info.szProtos, "WiFi ");
 				for (DWORD n = 0; n < pNetwork->uNumberOfPhyTypes; n++)
 				{
+					if (n > 0)
+					{
+						strcat_s(info.szProtos, "/");
+					}
 					switch (pNetwork->dot11PhyTypes[n])
 					{
 					case dot11_phy_type_ofdm:	// = 4,   // 11a
-						strcpy_s(info.szType, "WiFi 2");
+						strcat_s(info.szProtos, "2");
 						break;
 					case dot11_phy_type_hrdsss:	// = 5,   // 11b
-						strcpy_s(info.szType, "WiFi 1");
+						strcat_s(info.szProtos, "1");
 						break;
 					case dot11_phy_type_erp:	// = 6,   // 11g
-						strcpy_s(info.szType, "WiFi 3");
+						strcat_s(info.szProtos, "3");
 						break;
 					case dot11_phy_type_ht:		// = 7,   // 11n
-						strcpy_s(info.szType, "WiFi 4");
+						strcat_s(info.szProtos, "4");
 						break;
 					case dot11_phy_type_vht:	// = 8,   // 11ac
-						strcpy_s(info.szType, "WiFi 5");
-						break;
-					case dot11_phy_type_dmg:	// = 9,   // 11ad
-						strcpy_s(info.szType, "WiGig");
+						strcat_s(info.szProtos, "5");
 						break;
 					case dot11_phy_type_he:		// = 10,  // 11ax
-						strcpy_s(info.szType, "WiFi 6");
+						strcat_s(info.szProtos, "6");
 						break;
 					default:
+						strcat_s(info.szProtos, "?");
 						break;
 					}
 					LOG_TRACE("\tdot11PhyTypes:%d", pNetwork->dot11PhyTypes[n]);
-					break;
 				}
 
 				info.ulSignalStrength = pNetwork->wlanSignalQuality;
@@ -305,12 +316,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				}
 				else
 				{
-					//info.ulBssEntries = pBssList->dwNumberOfItems;
+					info.nChannels = pBssList->dwNumberOfItems;
 
-					//if (pBssList->dwNumberOfItems == 1)
-					//{
-					//	info.ulFreqIndex = pBssList->wlanBssEntries[0].ulChCenterFrequency / 1000000;
-					//}
+					std::vector<WifiChannel> vecChannel;
 
 					ULONG uMaxLinkQuality = 0;
 
@@ -336,12 +344,16 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 							uMaxLinkQuality = pBssEntry->uLinkQuality;
 						}
 
+						BOOL bIsConnected = FALSE;
+						DWORD dwIndexOld = -1;
 						if (pConnectInfo)
 						{
 							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
 								pBssEntry->dot11Bssid,
 								sizeof(DOT11_MAC_ADDRESS)) == 0)
 							{
+								bIsConnected = TRUE;
+
 								for (WifiInfo& wifi : m_vecAvailableWifi)  
 								{
 									if (wifi.bIsConnected)   //current ap is a hidden network
@@ -354,13 +366,15 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 										wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
 										wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
-										
+
+										dwIndexOld = wifi.index;
+
 										bSkip = TRUE;
 										break;
 									}
 								}
 
-								if (!bSkip)  //if not a hidden network
+								if (!bSkip)  //is not a hidden network
 								{
 									ASSERT(info.bIsConnected);
 
@@ -385,6 +399,52 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 						//		LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
 						//	}
 						//}
+
+						WifiChannel channel = { 0 };
+						channel.bIsConnected = bIsConnected;
+						memcpy(channel.dot11Bssid, pBssEntry->dot11Bssid, 6);
+						channel.dot11PhyType = pBssEntry->dot11BssPhyType;
+						channel.ulLinkQuality = pBssEntry->uLinkQuality;
+						channel.lRssi = pBssEntry->lRssi;
+						channel.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+
+						strcpy_s(channel.szProto, "WiFi ");
+						switch (pBssEntry->dot11BssPhyType)
+						{
+						case dot11_phy_type_ofdm:	// = 4,   // 11a
+							strcat_s(channel.szProto, "2");
+							break;
+						case dot11_phy_type_hrdsss:	// = 5,   // 11b
+							strcat_s(channel.szProto, "1");
+							break;
+						case dot11_phy_type_erp:	// = 6,   // 11g
+							strcat_s(channel.szProto, "3");
+							break;
+						case dot11_phy_type_ht:		// = 7,   // 11n
+							strcat_s(channel.szProto, "4");
+							break;
+						case dot11_phy_type_vht:	// = 8,   // 11ac
+							strcat_s(channel.szProto, "5");
+							break;
+						case dot11_phy_type_he:		// = 10,  // 11ax
+							strcat_s(channel.szProto, "6");
+							break;
+						default:
+							strcat_s(channel.szProto, "?");
+							break;
+						}
+
+						vecChannel.push_back(channel);
+
+						std::sort(vecChannel.begin(), vecChannel.end(), compareFuncChannel);
+						if (bSkip)
+						{
+							m_mapChannels[dwIndexOld] = vecChannel;
+						}
+						else
+						{
+							m_mapChannels[index] = vecChannel;
+						}
 					}
 				}
 				if (pBssList)
@@ -396,7 +456,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				if (bSkip)
 					continue;
 
+				info.index = index;
 				m_vecAvailableWifi.push_back(info);
+				index++;
 			}
 
 			if (pConnectInfo != NULL) {

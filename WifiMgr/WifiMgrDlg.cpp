@@ -247,7 +247,8 @@ END_MESSAGE_MAP()
 
 
 CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
-	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent)
+	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent),
+	m_pDlgChannel(NULL)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 }
@@ -268,6 +269,8 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_BN_CLICKED(IDC_BUTTON_FORGET, &CWifiMgrDlg::OnBnClickedButtonForget)
 	ON_BN_CLICKED(IDC_BUTTON_DISCONNECT, &CWifiMgrDlg::OnBnClickedButtonDisconnect)
 	ON_NOTIFY(NM_CUSTOMDRAW, IDC_LIST2, &CWifiMgrDlg::OnNMCustomdrawList2)
+	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST2, &CWifiMgrDlg::OnLvnItemchangedList2)
+	ON_BN_CLICKED(IDC_BUTTON_CHANNEL, &CWifiMgrDlg::OnBnClickedButtonChannel)
 END_MESSAGE_MAP()
 
 
@@ -305,22 +308,24 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	// TODO: 在此添加额外的初始化代码
 	m_listWifi.SetExtendedStyle(m_listWifi.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	int i = 0;
-	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 300);
-	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 300);
+	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 80);
+	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
+	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 150);
+	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 250);
 	m_listWifi.InsertColumn(i++, L"连接状态", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"发送速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"自动连接", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 150);
 	m_listWifi.InsertColumn(i++, L"有密码", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"信号", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"Type", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"连接质量", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"强度", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"加密算法", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"协议数", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"协议支持", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"信道数", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"信号", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"连接质量", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"强度", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
 
 	m_listLog.SetExtendedStyle(m_listLog.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	i = 0;
@@ -333,6 +338,9 @@ BOOL CWifiMgrDlg::OnInitDialog()
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+
+	m_pDlgChannel = new CChannelDlg();
+	m_pDlgChannel->Create(IDD_DIALOG_CHANNEL, this);
 
 	return TRUE;  // 除非将焦点设置到控件，否则返回 TRUE
 }
@@ -427,7 +435,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 		{
 			if (info.dot11DefaultAuthAlgorithm == 6)
 			{
-				MessageBox(_T("选中Wifi认证方法不支持，请联系IT管理员"), _T("无线管理"));
+				MessageBox(_T("选中Wifi认证方法不支持，请使用操作系统连接或联系IT管理员"), _T("无线管理"));
 				return;
 			}
 
@@ -650,16 +658,19 @@ void CWifiMgrDlg::RefreshWifiList()
 {
 	int i = 0;
 	CString strIndex, strSsid, strSignal, strConnected, 
-		strAutoConn, strProfile, strSecurity, strType, 
-		strQuality, strRssi, strAuth, strCipher;
+		strAutoConn, strHasProfile, strSecurity, strProtoCount, strProtos, 
+		strChannels, strAuth, strCipher;
+
+	CString strQuality, strRssi, strFreq;
 
 	m_listWifi.DeleteAllItems();
 
+	m_listWifi.SetRedraw(FALSE);  //解决界面刷新闪烁
 	for (const WifiInfo& info : CWifiMgr::getInstance().m_vecAvailableWifi)
 	{
-		CString strTxRate, strRxRate, strFreq;
+		CString strTxRate, strRxRate;
 
-		strIndex.Format(_T("%d"), i);
+		strIndex.Format(_T("%d"), i + 1);
 		if (strlen(info.szSSID) == 0)
 		{
 			strSsid = _T("隐藏的网络");
@@ -671,57 +682,68 @@ void CWifiMgrDlg::RefreshWifiList()
 		strSignal.Format(_T("%d"), info.ulSignalStrength);
 		strConnected.Format(_T("%hs"), info.bIsConnected ? "True" : "False");
 		strAutoConn.Format(_T("%hs"), info.bAutoConnect ? "True" : "False");
-		strProfile.Format(_T("%hs"), info.bHasProfile ? "True" : "False");
+		strHasProfile.Format(_T("%hs"), info.bHasProfile ? "True" : "False");
 		strSecurity.Format(_T("%hs"), info.bSecurityEnabled ? "True" : "False");
-		strType.Format(_T("%hs"), info.szType);
+		strProtoCount.Format(_T("%d"), info.nProtos);
+		strProtos.Format(_T("%hs"), info.szProtos);
+		strChannels.Format(_T("%d"), info.nChannels);
+		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
+		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
 
-//		if (info.ulBssEntries == 1 || info.bIsConnected)
+		switch (info.ulFreqIndex)
 		{
-			switch (info.ulFreqIndex)
-			{
-			case 2:	strFreq = _T("2.4G");	break;
-			case 5:	strFreq = _T("5G");	break;
-			case 6:	strFreq = _T("6G");	break;
-			default:
-				break;
-			}
-
-			if (info.bIsConnected)
-			{
-				strTxRate.Format(_T("%d M"), info.ulTxRateMbps);
-				strRxRate.Format(_T("%d M"), info.ulRxRateMbps);
-			}
+		case 2:	strFreq = _T("2.4G");	break;
+		case 5:	strFreq = _T("5G");	break;
+		case 6:	strFreq = _T("6G");	break;
+		default:
+			strFreq.Format(_T("%d"), info.ulFreqIndex);
+			break;
 		}
-		//else
-		//{
-		//	strFreq.Format(_T("%d ch"), info.ulBssEntries);
-		//}
 
 		strQuality.Format(_T("%d"), info.ulLinkQuality);
 		strRssi.Format(_T("%d dBm"), info.lRssi);
-		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
-		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
+
+		if (info.bIsConnected)
+		{
+			strTxRate.Format(_T("%d M"), info.ulTxRateMbps);
+			strRxRate.Format(_T("%d M"), info.ulRxRateMbps);
+		}
 
 		int j = 1;
 		m_listWifi.InsertItem(i, strIndex);
 		m_listWifi.SetItemText(i, j++, strSsid);
+		m_listWifi.SetItemText(i, j++, strHasProfile);
 		m_listWifi.SetItemText(i, j++, info.wszProfileName);
 		m_listWifi.SetItemText(i, j++, strConnected);
 		m_listWifi.SetItemText(i, j++, strTxRate);
 		m_listWifi.SetItemText(i, j++, strRxRate);
 		m_listWifi.SetItemText(i, j++, strAutoConn);
-		m_listWifi.SetItemText(i, j++, strProfile);
 		m_listWifi.SetItemText(i, j++, strSecurity);
-		m_listWifi.SetItemText(i, j++, strSignal);
-		m_listWifi.SetItemText(i, j++, strType);
-		m_listWifi.SetItemText(i, j++, strFreq);
-		m_listWifi.SetItemText(i, j++, strQuality);
-		m_listWifi.SetItemText(i, j++, strRssi);
 		m_listWifi.SetItemText(i, j++, strAuth);
 		m_listWifi.SetItemText(i, j++, strCipher);
+		m_listWifi.SetItemText(i, j++, strProtoCount);
+		m_listWifi.SetItemText(i, j++, strProtos);
+		m_listWifi.SetItemText(i, j++, strChannels);
+		m_listWifi.SetItemText(i, j++, strSignal);
+		m_listWifi.SetItemText(i, j++, strQuality);
+		m_listWifi.SetItemText(i, j++, strRssi);
+		m_listWifi.SetItemText(i, j++, strFreq);
+
+		if (m_strSsidSelected == strSsid)
+		{
+			m_listWifi.SetSelectionMark(i);
+		}
+
 		i++;
 	}
+	m_listWifi.SetRedraw(TRUE);
 
+	int index = m_listWifi.GetSelectionMark();
+	if (index == -1)
+	{
+		index = 0;
+	}
+	m_pDlgChannel->SetChannelInfo(index);
 }
 
 void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
@@ -779,5 +801,50 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 		
 		// Tell Windows to paint the control itself.
 		*pResult = CDRF_DODEFAULT;
+	}
+}
+
+
+void CWifiMgrDlg::OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult)
+{
+	LPNMLISTVIEW pNMLV = reinterpret_cast<LPNMLISTVIEW>(pNMHDR);
+	// TODO: 在此添加控件通知处理程序代码
+
+	if (pNMLV->uChanged == LVIF_STATE)
+	{
+		if (pNMLV->uNewState & LVIS_SELECTED)
+		{
+			//处理内容
+			int nItem = pNMLV->iItem;
+			m_pDlgChannel->SetChannelInfo(nItem);
+			m_strSsidSelected = m_listWifi.GetItemText(nItem, 1);
+		}
+	}
+
+	*pResult = 0;
+}
+
+
+void CWifiMgrDlg::OnBnClickedButtonChannel()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	if (m_pDlgChannel)
+	{
+		int index = m_listWifi.GetSelectionMark();
+		if (index == -1)
+		{
+			index = 0;
+		}
+		m_pDlgChannel->SetChannelInfo(index);
+
+		CRect rtDesk;
+		CRect rtDlg;
+		::GetWindowRect(::GetDesktopWindow(), &rtDesk);
+		m_pDlgChannel->GetWindowRect(&rtDlg);
+		int iXpos = rtDesk.Width() / 2 - rtDlg.Width() / 2;
+		int iYpos = rtDesk.Height() / 2 - rtDlg.Height() / 2;
+		
+		m_pDlgChannel->SetWindowPos(NULL, iXpos, iYpos, 0, 0, SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOZORDER);
+		m_pDlgChannel->ShowWindow(SW_SHOW);
 	}
 }

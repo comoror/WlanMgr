@@ -51,6 +51,9 @@
     <ClInclude Include="util_string.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="CChannelDlg.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WifiMgr.cpp">
@@ -73,6 +76,9 @@
     </ClCompile>
     <ClCompile Include="util_string.cpp">
       <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="CChannelDlg.cpp">
+      <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

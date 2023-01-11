@@ -2,16 +2,18 @@
 
 #include <wlanapi.h>
 #include <vector>
+#include <map>
 #include <string>
 
 typedef struct _WifiInfo
 {
+	DWORD	index;
 	DWORD	indexIf;
 	GUID	guidIf;
 
 	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
 	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
-	CHAR	szType[16];
+	CHAR	szProtos[16];
 	BOOL	bIsConnected;
 	BOOL	bAutoConnect;
 	BOOL	bHasProfile;
@@ -19,6 +21,8 @@ typedef struct _WifiInfo
 	BOOL	bSecurityEnabled;
 	ULONG	ulSignalStrength;
 
+	ULONG	nProtos;
+	ULONG	nChannels;
 	ULONG	ulLinkQuality;
 	LONG	lRssi;
 	ULONG	ulFreqIndex;	//2 2.4G, 5 5G, 6  6G
@@ -29,6 +33,18 @@ typedef struct _WifiInfo
 	DOT11_AUTH_ALGORITHM	dot11DefaultAuthAlgorithm;
 	DOT11_CIPHER_ALGORITHM	dot11DefaultCipherAlgorithm;
 }WifiInfo, *PWifiInfo;
+
+typedef struct _WifiChannel
+{
+	BOOL	bIsConnected;
+	CHAR	szProto[16];
+	ULONG	ulLinkQuality;
+	LONG	lRssi;
+	ULONG	ulFreqIndex;	//2 2.4G, 5 5G, 6  6G
+
+	DOT11_MAC_ADDRESS dot11Bssid;
+	DOT11_PHY_TYPE dot11PhyType;
+}WifiChannel, *PWifiChannel;
 
 typedef struct _WifiProfile
 {
@@ -65,6 +81,7 @@ public:
 	std::vector<WifiInfo> m_vecAvailableWifi;
 	std::vector<WifiProfile> m_vecProfiles;
 
+	std::map<DWORD, std::vector<WifiChannel>> m_mapChannels;
 private:
 	HANDLE	m_wlanHandle;
 
