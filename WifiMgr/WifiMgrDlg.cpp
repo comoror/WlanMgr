@@ -271,6 +271,7 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_NOTIFY(NM_CUSTOMDRAW, IDC_LIST2, &CWifiMgrDlg::OnNMCustomdrawList2)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST2, &CWifiMgrDlg::OnLvnItemchangedList2)
 	ON_BN_CLICKED(IDC_BUTTON_CHANNEL, &CWifiMgrDlg::OnBnClickedButtonChannel)
+	ON_NOTIFY(NM_DBLCLK, IDC_LIST2, &CWifiMgrDlg::OnNMDblclkList2)
 END_MESSAGE_MAP()
 
 
@@ -746,6 +747,32 @@ void CWifiMgrDlg::RefreshWifiList()
 	m_pDlgChannel->SetChannelInfo(index);
 }
 
+
+void CWifiMgrDlg::OnBnClickedButtonChannel()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	if (m_pDlgChannel)
+	{
+		int index = m_listWifi.GetSelectionMark();
+		if (index == -1)
+		{
+			index = 0;
+		}
+		m_pDlgChannel->SetChannelInfo(index);
+
+		CRect rtDesk;
+		CRect rtDlg;
+		::GetWindowRect(::GetDesktopWindow(), &rtDesk);
+		m_pDlgChannel->GetWindowRect(&rtDlg);
+		int iXpos = rtDesk.Width() / 2 - rtDlg.Width() / 2;
+		int iYpos = rtDesk.Height() / 2 - rtDlg.Height() / 2;
+
+		m_pDlgChannel->SetWindowPos(NULL, iXpos, iYpos, 0, 0, SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOZORDER);
+		m_pDlgChannel->ShowWindow(SW_SHOW);
+	}
+}
+
+
 void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	LPNMCUSTOMDRAW pNMCD = reinterpret_cast<LPNMCUSTOMDRAW>(pNMHDR);
@@ -825,17 +852,15 @@ void CWifiMgrDlg::OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult)
 }
 
 
-void CWifiMgrDlg::OnBnClickedButtonChannel()
+void CWifiMgrDlg::OnNMDblclkList2(NMHDR* pNMHDR, LRESULT* pResult)
 {
+	LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
 	// TODO: 在此添加控件通知处理程序代码
+	*pResult = 0;
+
 	if (m_pDlgChannel)
 	{
-		int index = m_listWifi.GetSelectionMark();
-		if (index == -1)
-		{
-			index = 0;
-		}
-		m_pDlgChannel->SetChannelInfo(index);
+		m_pDlgChannel->SetChannelInfo(pNMItemActivate->iItem);
 
 		CRect rtDesk;
 		CRect rtDlg;
@@ -843,7 +868,7 @@ void CWifiMgrDlg::OnBnClickedButtonChannel()
 		m_pDlgChannel->GetWindowRect(&rtDlg);
 		int iXpos = rtDesk.Width() / 2 - rtDlg.Width() / 2;
 		int iYpos = rtDesk.Height() / 2 - rtDlg.Height() / 2;
-		
+
 		m_pDlgChannel->SetWindowPos(NULL, iXpos, iYpos, 0, 0, SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOZORDER);
 		m_pDlgChannel->ShowWindow(SW_SHOW);
 	}
