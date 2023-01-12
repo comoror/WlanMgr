@@ -71,7 +71,7 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	}
 	CString strCol, strSsid;
 
-	strCol.Format(_T("%d"), row);
+	strCol.Format(_T("%d"), row + 1);
 	if (strlen(wifi.szSSID) == 0)
 	{
 		strSsid = _T("隐藏的网络");
