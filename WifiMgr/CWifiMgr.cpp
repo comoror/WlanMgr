@@ -164,6 +164,22 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				{
 					LOG_TRACE("WlanQueryInterface() fail: %hs.", dwResult);
 				}
+				else
+				{
+					LOG_TRACE("current interface connected.");
+	
+					CHAR szMAC[MAX_PATH] = { 0 };
+					sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pConnectInfo->wlanAssociationAttributes.dot11Bssid[0]
+						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[1]
+						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[2]
+						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[3]
+						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[4]
+						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[5]);
+
+					LOG_TRACE("wlanAssociationAttributes.dot11Bssid: %hs", szMAC);
+					LOG_TRACE("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectInfo->wlanAssociationAttributes.ulTxRate);
+					LOG_TRACE("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectInfo->wlanAssociationAttributes.ulRxRate);
+				}
 			}
 
 			PWLAN_PROFILE_INFO_LIST pProfileList = NULL;
@@ -212,13 +228,14 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					continue;
 
 				LOG_TRACE("Network: %d", j);
-				LOG_TRACE("Length:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
+				LOG_TRACE("\tLength:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
 				//LOG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
 				//LOG_TRACE("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
 				//LOG_TRACE("\tHas Profile: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? "True" : "False");
 				//LOG_TRACE("\tConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
 				//LOG_TRACE("\tSecurityEnabled: %hs", (pNetwork->bSecurityEnabled) ? "True" : "False");
-				LOG_TRACE("NetworkConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				LOG_TRACE("\tNetworkConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				LOG_TRACE("\tdot11BssType: %d", pNetwork->dot11BssType);
 				if (!pNetwork->bNetworkConnectable)
 				{
 					LOG_TRACE("wlanNotConnectableReason: %d", pNetwork->wlanNotConnectableReason);
@@ -301,157 +318,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					}
 				}
 
-				BOOL bSkip = FALSE;
-				PWLAN_BSS_LIST pBssList = NULL;
-				dwResult = WlanGetNetworkBssList(m_wlanHandle,
-					&pIfInfo->InterfaceGuid,
-					&pNetwork->dot11Ssid,
-					pNetwork->dot11BssType,
-					pNetwork->bSecurityEnabled,
-					NULL,
-					&pBssList);
-				if (dwResult != ERROR_SUCCESS)
-				{
-					LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
-				}
-				else
-				{
-					info.nChannels = pBssList->dwNumberOfItems;
-
-					std::vector<WifiChannel> vecChannel;
-
-					ULONG uMaxLinkQuality = 0;
-
-					for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
-					{
-						PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
-
-						LOG_TRACE("\tEntry: %d", n);
-						LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
-						LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
-						LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
-						LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
-						LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
-						LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
-						LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
-
-						if (pBssEntry->uLinkQuality > uMaxLinkQuality)
-						{
-							info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-							info.ulLinkQuality = pBssEntry->uLinkQuality;
-							info.lRssi = pBssEntry->lRssi;
-
-							uMaxLinkQuality = pBssEntry->uLinkQuality;
-						}
-
-						BOOL bIsConnected = FALSE;
-						DWORD dwIndexOld = -1;
-						if (pConnectInfo)
-						{
-							if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
-								pBssEntry->dot11Bssid,
-								sizeof(DOT11_MAC_ADDRESS)) == 0)
-							{
-								bIsConnected = TRUE;
-
-								for (WifiInfo& wifi : m_vecAvailableWifi)  
-								{
-									if (wifi.bIsConnected)   //current ap is a hidden network
-									{
-										ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
-
-										wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-										wifi.ulLinkQuality = pBssEntry->uLinkQuality;
-										wifi.lRssi = pBssEntry->lRssi;
-
-										wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
-										wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
-
-										dwIndexOld = wifi.index;
-
-										bSkip = TRUE;
-										break;
-									}
-								}
-
-								if (!bSkip)  //is not a hidden network
-								{
-									ASSERT(info.bIsConnected);
-
-									info.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-									info.ulLinkQuality = pBssEntry->uLinkQuality;
-									info.lRssi = pBssEntry->lRssi;
-
-									info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
-									info.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
-								}
-							}
-						}
-
-						//for (DWORD m = 0; m < pBssEntry->wlanRateSet.uRateSetLength; m++)
-						//{
-						//	if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
-						//	{
-						//		LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
-						//	}
-						//	else
-						//	{
-						//		LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
-						//	}
-						//}
-
-						WifiChannel channel = { 0 };
-						channel.bIsConnected = bIsConnected;
-						memcpy(channel.dot11Bssid, pBssEntry->dot11Bssid, 6);
-						channel.dot11PhyType = pBssEntry->dot11BssPhyType;
-						channel.ulLinkQuality = pBssEntry->uLinkQuality;
-						channel.lRssi = pBssEntry->lRssi;
-						channel.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-
-						strcpy_s(channel.szProto, "WiFi ");
-						switch (pBssEntry->dot11BssPhyType)
-						{
-						case dot11_phy_type_ofdm:	// = 4,   // 11a
-							strcat_s(channel.szProto, "2");
-							break;
-						case dot11_phy_type_hrdsss:	// = 5,   // 11b
-							strcat_s(channel.szProto, "1");
-							break;
-						case dot11_phy_type_erp:	// = 6,   // 11g
-							strcat_s(channel.szProto, "3");
-							break;
-						case dot11_phy_type_ht:		// = 7,   // 11n
-							strcat_s(channel.szProto, "4");
-							break;
-						case dot11_phy_type_vht:	// = 8,   // 11ac
-							strcat_s(channel.szProto, "5");
-							break;
-						case dot11_phy_type_he:		// = 10,  // 11ax
-							strcat_s(channel.szProto, "6");
-							break;
-						default:
-							strcat_s(channel.szProto, "?");
-							break;
-						}
-
-						vecChannel.push_back(channel);
-
-						std::sort(vecChannel.begin(), vecChannel.end(), compareFuncChannel);
-						if (bSkip)
-						{
-							m_mapChannels[dwIndexOld] = vecChannel;
-						}
-						else
-						{
-							m_mapChannels[index] = vecChannel;
-						}
-					}
-				}
-				if (pBssList)
-				{
-					WlanFreeMemory(pBssList);
-					pBssList = NULL;
-				}
+				BOOL bSkip = getNetworkChannels(pIfInfo, pNetwork, pConnectInfo, index, &info);
 
 				if (bSkip)
 					continue;
@@ -483,6 +350,184 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 
 	return m_vecAvailableWifi.size();
+}
+
+bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
+	PWLAN_AVAILABLE_NETWORK pNetwork,
+	PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
+	DWORD index,
+	PWifiInfo info)
+{
+	DWORD dwResult = 0;
+	bool bSkip = false;
+
+	PWLAN_BSS_LIST pBssList = NULL;
+	dwResult = WlanGetNetworkBssList(m_wlanHandle,
+		&pIfInfo->InterfaceGuid,
+		&pNetwork->dot11Ssid,
+		pNetwork->dot11BssType,
+		pNetwork->bSecurityEnabled,
+		NULL,
+		&pBssList);
+	if (dwResult != ERROR_SUCCESS)
+	{
+		LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+	}
+	else
+	{
+		info->nChannels = pBssList->dwNumberOfItems;
+
+		std::vector<WifiChannel> vecChannel;
+
+		ULONG uMaxLinkQuality = 0;
+
+		for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
+		{
+			PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
+
+			LOG_TRACE("\tEntry: %d", n);
+			LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
+			LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
+			LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
+			LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
+			LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
+			LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
+			LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
+			LOG_TRACE("\t\tulIeOffset: %d", pBssEntry->ulIeOffset);
+			LOG_TRACE("\t\tulIeSize: %d", pBssEntry->ulIeSize);
+
+			CHAR szMAC[MAX_PATH] = { 0 };
+			sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pBssEntry->dot11Bssid[0]
+				, pBssEntry->dot11Bssid[1]
+				, pBssEntry->dot11Bssid[2]
+				, pBssEntry->dot11Bssid[3]
+				, pBssEntry->dot11Bssid[4]
+				, pBssEntry->dot11Bssid[5]);
+			LOG_TRACE("\t\tdot11Bssid: %hs", szMAC);
+
+			if (pBssEntry->uLinkQuality > uMaxLinkQuality)
+			{
+				info->ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+				info->ulLinkQuality = pBssEntry->uLinkQuality;
+				info->lRssi = pBssEntry->lRssi;
+
+				uMaxLinkQuality = pBssEntry->uLinkQuality;
+			}
+
+			BOOL bIsConnected = FALSE;
+			DWORD dwIndexOld = -1;
+			if (pConnectInfo)
+			{
+				if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
+					pBssEntry->dot11Bssid,
+					sizeof(DOT11_MAC_ADDRESS)) == 0)
+				{
+					bIsConnected = TRUE;
+
+					for (WifiInfo& wifi : m_vecAvailableWifi)
+					{
+						if (wifi.bIsConnected)   //current ap is a hidden network
+						{
+							ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
+
+							LOG_TRACE("!!!find %hs already connected!!!", wifi.szSSID);
+
+							wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+							wifi.ulLinkQuality = pBssEntry->uLinkQuality;
+							wifi.lRssi = pBssEntry->lRssi;
+
+							wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+							wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+
+							dwIndexOld = wifi.index;
+
+							bSkip = true;
+							break;
+						}
+					}
+
+					if (!bSkip)  //is not a hidden network
+					{
+						ASSERT(info->bIsConnected);
+
+						LOG_TRACE("!!!find %hs connected!!!", info->szSSID);
+
+						info->ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+						info->ulLinkQuality = pBssEntry->uLinkQuality;
+						info->lRssi = pBssEntry->lRssi;
+
+						info->ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+						info->ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+					}
+				}
+			}
+
+			//for (DWORD m = 0; m < pBssEntry->wlanRateSet.uRateSetLength; m++)
+			//{
+			//	if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
+			//	{
+			//		LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+			//	}
+			//	else
+			//	{
+			//		LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+			//	}
+			//}
+
+			WifiChannel channel = { 0 };
+			channel.bIsConnected = bIsConnected;
+			memcpy(channel.dot11Bssid, pBssEntry->dot11Bssid, 6);
+			channel.dot11PhyType = pBssEntry->dot11BssPhyType;
+			channel.ulLinkQuality = pBssEntry->uLinkQuality;
+			channel.lRssi = pBssEntry->lRssi;
+			channel.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+
+			strcpy_s(channel.szProto, "WiFi ");
+			switch (pBssEntry->dot11BssPhyType)
+			{
+			case dot11_phy_type_ofdm:	// = 4,   // 11a
+				strcat_s(channel.szProto, "2");
+				break;
+			case dot11_phy_type_hrdsss:	// = 5,   // 11b
+				strcat_s(channel.szProto, "1");
+				break;
+			case dot11_phy_type_erp:	// = 6,   // 11g
+				strcat_s(channel.szProto, "3");
+				break;
+			case dot11_phy_type_ht:		// = 7,   // 11n
+				strcat_s(channel.szProto, "4");
+				break;
+			case dot11_phy_type_vht:	// = 8,   // 11ac
+				strcat_s(channel.szProto, "5");
+				break;
+			case dot11_phy_type_he:		// = 10,  // 11ax
+				strcat_s(channel.szProto, "6");
+				break;
+			default:
+				strcat_s(channel.szProto, "?");
+				break;
+			}
+
+			vecChannel.push_back(channel);
+
+			std::sort(vecChannel.begin(), vecChannel.end(), compareFuncChannel);
+			if (bSkip)
+			{
+				m_mapChannels[dwIndexOld] = vecChannel;
+			}
+			else
+			{
+				m_mapChannels[index] = vecChannel;
+			}
+		}
+	}
+	if (pBssList)
+	{
+		WlanFreeMemory(pBssList);
+		pBssList = NULL;
+	}
+
+	return bSkip;
 }
 
 DWORD CWifiMgr::Rescan()

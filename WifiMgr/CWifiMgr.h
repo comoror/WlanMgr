@@ -79,12 +79,19 @@ public:
 	BOOL	isConnected(DWORD dwIndexIf = 0);
 
 	std::vector<WifiInfo> m_vecAvailableWifi;
-	std::vector<WifiProfile> m_vecProfiles;
-
 	std::map<DWORD, std::vector<WifiChannel>> m_mapChannels;
+
 private:
 	HANDLE	m_wlanHandle;
 
+	std::vector<WifiProfile> m_vecProfiles;
+
 	bool isProfileNameExists(std::wstring wstrProfile);
+
+	bool getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
+		PWLAN_AVAILABLE_NETWORK pNetwork,
+		PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
+		DWORD index,
+		PWifiInfo info);
 };
 

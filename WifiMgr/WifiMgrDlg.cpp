@@ -545,6 +545,11 @@ void CWifiMgrDlg::OnBnClickedButtonDisconnect()
 BOOL CWifiMgrDlg::DestroyWindow()
 {
 	// TODO: 在此添加专用代码和/或调用基类
+	m_pDlgChannel->CloseWindow();
+	m_pDlgChannel->DestroyWindow();
+	delete m_pDlgChannel;
+	m_pDlgChannel = NULL;
+
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, false, NULL);
 
 	return CDialogEx::DestroyWindow();
@@ -843,7 +848,9 @@ void CWifiMgrDlg::OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult)
 		{
 			//处理内容
 			int nItem = pNMLV->iItem;
-			m_pDlgChannel->SetChannelInfo(nItem);
+			if (m_pDlgChannel)
+				m_pDlgChannel->SetChannelInfo(nItem);
+
 			m_strSsidSelected = m_listWifi.GetItemText(nItem, 1);
 		}
 	}
