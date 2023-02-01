@@ -4,6 +4,7 @@
 #include <vector>
 #include <map>
 #include <string>
+#include <mutex>
 
 typedef struct _WifiInfo
 {
@@ -13,7 +14,7 @@ typedef struct _WifiInfo
 
 	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
 	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
-	CHAR	szProtos[16];
+	CHAR	szProtos[32];
 	BOOL	bIsConnected;
 	BOOL	bAutoConnect;
 	BOOL	bHasProfile;
@@ -84,6 +85,7 @@ public:
 private:
 	HANDLE	m_wlanHandle;
 
+	std::mutex	m_mtxVec;
 	std::vector<WifiProfile> m_vecProfiles;
 
 	bool isProfileNameExists(std::wstring wstrProfile);

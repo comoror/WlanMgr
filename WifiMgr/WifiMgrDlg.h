@@ -11,10 +11,13 @@ class CWifiMgrDlg : public CDialogEx
 {
 // 构造
 public:
-	static void OnNotificationCallback(PVOID pData, PVOID pContext);
+	static void OnNotificationCallback(PVOID pNotifyData, PVOID pContext);
+	static void Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD ncode, PVOID pData);
+	static void RefreshUI(CWifiMgrDlg* pThis);
+
 	CWifiMgrDlg(CWnd* pParent = nullptr);	// 标准构造函数
 
-	void WriteLog(PVOID pData);
+	void WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData);
 	void RefreshWifiList();
 
 	CString m_strSsidSelected;

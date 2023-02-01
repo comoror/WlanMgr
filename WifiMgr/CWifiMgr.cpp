@@ -107,10 +107,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	DWORD dwResult = 0;
 	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
 
-	m_vecAvailableWifi.clear();
-	m_vecProfiles.clear();
-	m_mapChannels.clear();
-
 	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
 	if (dwResult != ERROR_SUCCESS)
 	{
@@ -124,6 +120,12 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	}
 	else
 	{
+		m_mtxVec.lock();
+
+		m_vecAvailableWifi.clear();
+		m_vecProfiles.clear();
+		m_mapChannels.clear();
+
 		DWORD index = 0;
 
 		for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
@@ -338,7 +340,13 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				WlanFreeMemory(pNetworkList);
 				pNetworkList = NULL;
 			}
+
+			break;  //only care interface 0
 		}
+
+		std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
+	
+		m_mtxVec.unlock();
 	}
 
 	if (pIfList)
@@ -346,8 +354,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 		WlanFreeMemory(pIfList);
 		pIfList = NULL;
 	}
-
-	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 
 	return m_vecAvailableWifi.size();
 }

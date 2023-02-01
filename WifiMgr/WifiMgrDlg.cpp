@@ -10,6 +10,11 @@
 #include "CWifiMgr.h"
 #include "CWifiAuthDlg.h"
 
+#include <thread>
+#include <mutex>
+
+std::mutex g_mtxDump;
+
 #ifdef _DEBUG
 #define new DEBUG_NEW
 #endif
@@ -87,46 +92,57 @@ static const char* notifyInfoONEX[] = {
 	"wlan_notification_onex_end					 ",
 };
 
-void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
+void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
-	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pData;
+	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pNotifyData;
 	if (data == NULL)
 	{
 		return;
 	}
 
 	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
-
-	pThis->WriteLog(pData);
-
-	DWORD ncode = data->NotificationCode;
-	if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
+	DWORD NotificationSource = data->NotificationSource;
+	DWORD NotificationCode = data->NotificationCode;
+	PVOID pData = NULL;
+	if ((data->pData != NULL) && (data->dwDataSize > 0))
 	{
-		if (ncode <= wlan_notification_acm_end)
+		pData = (PVOID)malloc(data->dwDataSize);
+		if (pData)
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[ncode]);
+			memcpy(pData, data->pData, data->dwDataSize);
+		}
+	}
+
+	std::thread t(&CWifiMgrDlg::Dump, pThis, NotificationSource, NotificationCode, pData);
+	t.detach();
+
+	if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
+	{
+		if (NotificationCode <= wlan_notification_acm_end)
+		{
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
 		}
 		else
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %d", ncode);
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
 		}
 
-		switch (ncode)
+		switch (NotificationCode)
 		{
-		case wlan_notification_acm_scan_complete:
+		case wlan_notification_acm_scan_complete:    //available network enumeration may be incorrect
 		{
 		}
 			break;
 		case wlan_notification_acm_scan_list_refresh:
 		{
-			CWifiMgr::getInstance().GetAvailableWifi();
-			pThis->RefreshWifiList();
+			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
+			t.detach();
 		}
 			break;
 
 		case wlan_notification_acm_disconnecting:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
 			LOG_TRACE("wlan_notification_acm_disconnecting: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
 		}
@@ -134,7 +150,7 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
 
 		case wlan_notification_acm_disconnected:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
 			LOG_TRACE("wlan_notification_acm_disconnected: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
 		}
@@ -142,14 +158,14 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
 
 		case wlan_notification_acm_connection_start:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
 			LOG_TRACE("wlan_notification_acm_connection_start: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
 		}
 			break;
 		case wlan_notification_acm_connection_attempt_fail:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
 			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)",pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
 		}
@@ -157,57 +173,70 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pData, PVOID pContext)
 
 		case wlan_notification_acm_connection_complete:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 			
 			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)", pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
 
-			CWifiMgr::getInstance().GetAvailableWifi();
-			pThis->RefreshWifiList();
+			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
+			t.detach();
 		}
 		break;
 
 		//case wlan_notification_acm_profile_change:
 		//{
 		//  //pConnData is NULL
-		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 		// 
-		//	CWifiMgr::getInstance().GetAvailableWifi();
-		//	pThis->RefreshWifiList();
+		//	std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
+		//	t.detach();
 		//}
 
 		default:
 			break;
 		}
 	}
-	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
+	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
 	{
-		if (ncode <= wlan_notification_msm_end)
+		if (NotificationCode <= wlan_notification_msm_end)
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[ncode]);
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
 		}
 		else
 		{
-			//Windows 10 22H2 会出现ncode = 59
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %d", ncode);
+			//Windows 10 22H2 会出现NotificationCode = 59
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
 		}
 	}
-	else if (data->NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
+	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
 	{
-		if ((ncode <= 3) && (ncode >= 1))
+		if ((NotificationCode <= 3) && (NotificationCode >= 1))
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[ncode]);
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
 		}
 		else
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %d", ncode);
+			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
 		}
 	}
 	else
 	{
-		LOG_TRACE("source: 0x%08X", data->NotificationSource);
+		LOG_TRACE("source: 0x%08X", NotificationSource);
 	}
 }
 
+void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
+{
+	g_mtxDump.lock();
+	pThis->WriteLog(NotificationSource, NotificationCode, pData);
+	g_mtxDump.unlock();
+}
+
+void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
+{
+	CWifiMgr::getInstance().GetAvailableWifi();
+
+	pThis->RefreshWifiList();
+}
 
 // 用于应用程序“关于”菜单项的 CAboutDlg 对话框
 
@@ -335,7 +364,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listLog.InsertColumn(i++, L"Event", LVCFMT_LEFT, 500);
 	m_listLog.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
 	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 200);
-	m_listLog.InsertColumn(i++, L"Reason", LVCFMT_LEFT, 400);
+	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 400);
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
@@ -555,7 +584,7 @@ BOOL CWifiMgrDlg::DestroyWindow()
 	return CDialogEx::DestroyWindow();
 }
 
-void CWifiMgrDlg::WriteLog(PVOID pData)
+void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 {
 	int i = m_listLog.GetItemCount();
 
@@ -570,84 +599,139 @@ void CWifiMgrDlg::WriteLog(PVOID pData)
 	GetLocalTime(&ct);
 	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
-	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pData;
-	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-	DWORD ncode = data->NotificationCode;
-
-	switch (data->NotificationSource)
+	switch (NotificationSource)
 	{
-	case WLAN_NOTIFICATION_SOURCE_ACM:	
-	{
-		strSource = _T("WLAN_NOTIFICATION_SOURCE_ACM");
-		if (ncode <= wlan_notification_acm_end)
+		case WLAN_NOTIFICATION_SOURCE_ACM:	
 		{
-			strEvent.Format(_T("%hs"), notifyInfoACM[ncode]);
+			strSource = _T("WLAN_NOTIFICATION_SOURCE_ACM");
+			if (ncode <= wlan_notification_acm_end)
+			{
+				strEvent.Format(_T("%hs"), notifyInfoACM[ncode]);
+			}
+			else
+			{
+				strEvent.Format(_T("%d"), ncode);
+			}
 		}
-		else
+		break;
+		case WLAN_NOTIFICATION_SOURCE_MSM:	
 		{
-			strEvent.Format(_T("%d"), ncode);
+			strSource = _T("WLAN_NOTIFICATION_SOURCE_MSM");
+			if (ncode <= wlan_notification_msm_end)
+			{
+				strEvent.Format(_T("%hs"), notifyInfoMSM[ncode]);
+			}
+			else
+			{
+				strEvent.Format(_T("%d"), ncode);
+			}
 		}
-	}
-	break;
-	case WLAN_NOTIFICATION_SOURCE_MSM:	
-	{
-		strSource = _T("WLAN_NOTIFICATION_SOURCE_MSM");
-		if (ncode <= wlan_notification_msm_end)
+		break;
+		case WLAN_NOTIFICATION_SOURCE_ONEX:	
 		{
-			strEvent.Format(_T("%hs"), notifyInfoMSM[ncode]);
+			strSource = _T("WLAN_NOTIFICATION_SOURCE_ONEX");
+			if ((ncode <= 3) && (ncode >= 1))
+			{
+				strEvent.Format(_T("%hs"), notifyInfoONEX[ncode]);
+			}
+			else
+			{
+				strEvent.Format(_T("%d"), ncode);
+			}
 		}
-		else
+		break;
+		default:
 		{
-			strEvent.Format(_T("%d"), ncode);
+			strSource = _T("Unknown");
 		}
-	}
-	break;
-	case WLAN_NOTIFICATION_SOURCE_ONEX:	
-	{
-		strSource = _T("WLAN_NOTIFICATION_SOURCE_ONEX");
-		if ((ncode <= 3) && (ncode >= 1))
-		{
-			strEvent.Format(_T("%hs"), notifyInfoONEX[ncode]);
-		}
-		else
-		{
-			strEvent.Format(_T("%d"), ncode);
-		}
-	}
-	break;
-	default:
-	{
-		strSource = _T("Unknown");
-	}
 		break;
 	}
-	if ((WLAN_NOTIFICATION_SOURCE_ACM == data->NotificationSource) && pConnData)
+
+	if (pData)
 	{
-		if (ncode == wlan_notification_acm_connection_start ||
-			ncode == wlan_notification_acm_connection_complete ||
-			ncode == wlan_notification_acm_connection_attempt_fail ||
-			ncode == wlan_notification_acm_profile_change ||
-			ncode == wlan_notification_acm_profile_name_change ||
-			ncode == wlan_notification_acm_disconnecting ||
-			ncode == wlan_notification_acm_disconnected)
+		if (WLAN_NOTIFICATION_SOURCE_ACM == NotificationSource)
 		{
-			if (pConnData->dot11Ssid.uSSIDLength > 0 && pConnData->dot11Ssid.uSSIDLength < DOT11_SSID_MAX_LENGTH)
-			{
-				//获取SSID
-				char ucSSID[DOT11_SSID_MAX_LENGTH] = { 0 };
-				strcpy_s(ucSSID, (char*)pConnData->dot11Ssid.ucSSID);
 
-				strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(ucSSID)).c_str());
-			}
-
-			strCode.Format(_T("%d"), pConnData->wlanReasonCode);
-			WCHAR bufReason[MAX_PATH] = { 0 };
-			if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
+			if (ncode == wlan_notification_acm_connection_start ||
+				ncode == wlan_notification_acm_connection_complete ||
+				ncode == wlan_notification_acm_connection_attempt_fail ||
+				ncode == wlan_notification_acm_profile_change ||
+				ncode == wlan_notification_acm_profile_name_change ||
+				ncode == wlan_notification_acm_disconnecting ||
+				ncode == wlan_notification_acm_disconnected)
 			{
-				LOG_TRACE("dwReasonCode: %ws", bufReason);
-				strReason = CString(bufReason);
+				PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
+
+				if (pConnData->dot11Ssid.uSSIDLength > 0 && pConnData->dot11Ssid.uSSIDLength < DOT11_SSID_MAX_LENGTH)
+				{
+					//获取SSID
+					char ucSSID[DOT11_SSID_MAX_LENGTH] = { 0 };
+					strcpy_s(ucSSID, (char*)pConnData->dot11Ssid.ucSSID);
+
+					strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(ucSSID)).c_str());
+				}
+
+				strCode.Format(_T("%d"), pConnData->wlanReasonCode);
+				WCHAR bufReason[MAX_PATH] = { 0 };
+				if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
+				{
+					LOG_TRACE("dwReasonCode: %ws", bufReason);
+					strReason = CString(bufReason);
+				}
 			}
 		}
+		else if (ncode == wlan_notification_acm_interface_arrival)
+		{
+			strReason = _T("网卡事件：启用或添加");
+		}
+		else if (ncode == wlan_notification_acm_interface_removal)
+		{
+			strReason = _T("网卡事件：禁用或删除");
+		}
+		else if (ncode == wlan_notification_acm_power_setting_change)
+		{	
+			PWLAN_POWER_SETTING pPowerData = (PWLAN_POWER_SETTING)pData;
+			switch (*pPowerData)
+			{
+			case wlan_power_setting_no_saving:
+				strReason = _T("电源：wlan_power_setting_no_saving");
+				break;
+			case wlan_power_setting_low_saving:
+				strReason = _T("电源：wlan_power_setting_low_saving");
+				break;
+			case wlan_power_setting_medium_saving:
+				strReason = _T("电源：wlan_power_setting_medium_saving");
+				break;
+			case wlan_power_setting_maximum_saving:
+				strReason = _T("电源：wlan_power_setting_maximum_saving");
+				break;
+			default:
+				strReason = _T("电源：wlan_power_setting_invalid");
+				break;
+			}
+		}
+
+		if (WLAN_NOTIFICATION_SOURCE_MSM == NotificationSource)
+		{
+			if (ncode == wlan_notification_msm_signal_quality_change)
+			{
+				ULONG newQuality = *(ULONG*)(pData);
+				strReason.Format(_T("new quality: %d"), newQuality);
+			}
+			else if (ncode == wlan_notification_msm_radio_state_change)
+			{
+				PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)pData;
+
+				bool bHardwareRadioState = (pRadioState->dot11HardwareRadioState == dot11_radio_state_on);
+				bool bSoftwareRadioState = (pRadioState->dot11SoftwareRadioState == dot11_radio_state_on);
+				strReason.Format(_T("hardware: %hs, software: %hs"), 
+					bHardwareRadioState ?"on":"off",
+					bSoftwareRadioState ?"on":"off");
+			}
+		}
+
+		free(pData);
+		pData = NULL;
 	}
 
 	m_listLog.InsertItem(i, strTime);
