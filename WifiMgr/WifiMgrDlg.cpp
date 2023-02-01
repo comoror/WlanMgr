@@ -651,7 +651,6 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 	{
 		if (WLAN_NOTIFICATION_SOURCE_ACM == NotificationSource)
 		{
-
 			if (ncode == wlan_notification_acm_connection_start ||
 				ncode == wlan_notification_acm_connection_complete ||
 				ncode == wlan_notification_acm_connection_attempt_fail ||
@@ -679,39 +678,38 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 					strReason = CString(bufReason);
 				}
 			}
-		}
-		else if (ncode == wlan_notification_acm_interface_arrival)
-		{
-			strReason = _T("网卡事件：启用或添加");
-		}
-		else if (ncode == wlan_notification_acm_interface_removal)
-		{
-			strReason = _T("网卡事件：禁用或删除");
-		}
-		else if (ncode == wlan_notification_acm_power_setting_change)
-		{	
-			PWLAN_POWER_SETTING pPowerData = (PWLAN_POWER_SETTING)pData;
-			switch (*pPowerData)
+			else if (ncode == wlan_notification_acm_interface_arrival)
 			{
-			case wlan_power_setting_no_saving:
-				strReason = _T("电源：wlan_power_setting_no_saving");
-				break;
-			case wlan_power_setting_low_saving:
-				strReason = _T("电源：wlan_power_setting_low_saving");
-				break;
-			case wlan_power_setting_medium_saving:
-				strReason = _T("电源：wlan_power_setting_medium_saving");
-				break;
-			case wlan_power_setting_maximum_saving:
-				strReason = _T("电源：wlan_power_setting_maximum_saving");
-				break;
-			default:
-				strReason = _T("电源：wlan_power_setting_invalid");
-				break;
+				strReason = _T("网卡事件：启用或添加");
+			}
+			else if (ncode == wlan_notification_acm_interface_removal)
+			{
+				strReason = _T("网卡事件：禁用或删除");
+			}
+			else if (ncode == wlan_notification_acm_power_setting_change)
+			{
+				PWLAN_POWER_SETTING pPowerData = (PWLAN_POWER_SETTING)pData;
+				switch (*pPowerData)
+				{
+				case wlan_power_setting_no_saving:
+					strReason = _T("电源：wlan_power_setting_no_saving");
+					break;
+				case wlan_power_setting_low_saving:
+					strReason = _T("电源：wlan_power_setting_low_saving");
+					break;
+				case wlan_power_setting_medium_saving:
+					strReason = _T("电源：wlan_power_setting_medium_saving");
+					break;
+				case wlan_power_setting_maximum_saving:
+					strReason = _T("电源：wlan_power_setting_maximum_saving");
+					break;
+				default:
+					strReason = _T("电源：wlan_power_setting_invalid");
+					break;
+				}
 			}
 		}
-
-		if (WLAN_NOTIFICATION_SOURCE_MSM == NotificationSource)
+		else if (WLAN_NOTIFICATION_SOURCE_MSM == NotificationSource)
 		{
 			if (ncode == wlan_notification_msm_signal_quality_change)
 			{
