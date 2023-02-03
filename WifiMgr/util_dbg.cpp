@@ -2,8 +2,12 @@
 #include "util_dbg.h"
 #include <tchar.h>
 
+DWORD g_nLogLevel = 1;
 void CMyDbg::WriteLog(int level, LPCTSTR fmt, ...)
 {
+    if (level < g_nLogLevel)
+        return;
+
     va_list args;
     va_start(args, fmt);                 //解析：根据参数 fmt 的地址，获取 fmt 后面参数的地址，并保存在 args 指针变量中。
     int len = _vsctprintf(fmt, args);	// _vsctprintf doesn't count terminating '\0'

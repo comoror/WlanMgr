@@ -24,14 +24,14 @@ ULONG NetworkDetector::Release(void) noexcept
     ULONG ulNewRef = (ULONG)InterlockedDecrement((LONG*)&m_lRef);
     if (ulNewRef == 0)
     {
-        DBG_OUT("NetworkDetector last instance released (this=%p)", this);
+        DBG_INFO("NetworkDetector last instance released (this=%p)", this);
     }
     return ulNewRef;
 }
 
 HRESULT NetworkDetector::NetworkConnectionConnectivityChanged(GUID connectionId, NLM_CONNECTIVITY newConnectivity)
 {
-    DBG_OUT("NetworkConnectionConnectivityChanged: %s, 0x%08X", util_string::guid_to_string(connectionId).c_str(), newConnectivity);
+    DBG_INFO("NetworkConnectionConnectivityChanged: %hs, 0x%08X", util_string::guid_to_string(connectionId).c_str(), newConnectivity);
 
     auto updateConnStatusThread = std::thread([=]()
         {
@@ -66,7 +66,7 @@ void NetworkDetector::Run()
         HRESULT hr = CoInitialize(nullptr);
         if (FAILED(hr))
         {
-            LOG_ERROR("CoInitialize Failed: 0x%08X", hr);
+            DBG_ERROR("CoInitialize Failed: 0x%08X", hr);
             __leave;
         }
 
@@ -80,15 +80,15 @@ void NetworkDetector::Run()
             (void**)&m_pNlm);
         if (FAILED(hr))
         {
-            LOG_ERROR("Unable to CoCreateInstance for CLSID_NetworkListManager: 0x%08X", hr);
+            DBG_ERROR("Unable to CoCreateInstance for CLSID_NetworkListManager: 0x%08X", hr);
             return;
         }
 
-        LOG_INFO("start listening to events...");
+        DBG_INFO("start listening to events...");
         hr = m_pNlm->QueryInterface(IID_IUnknown, (void**)&m_pSink);
         if (FAILED(hr))
         {
-            LOG_ERROR("cannot query IID_IUnknown: 0x%08X", hr);
+            DBG_ERROR("cannot query IID_IUnknown: 0x%08X", hr);
             __leave;
         }
 
@@ -97,25 +97,25 @@ void NetworkDetector::Run()
         hr = m_pNlm->QueryInterface(IID_IConnectionPointContainer, (void**)&m_pCpc);
         if (FAILED(hr))
         {
-            LOG_ERROR("Unable to QueryInterface IID_IConnectionPointContainer: 0x%08X", hr);
+            DBG_ERROR("Unable to QueryInterface IID_IConnectionPointContainer: 0x%08X", hr);
             __leave;
         }
 
         hr = m_pCpc->FindConnectionPoint(IID_INetworkConnectionEvents, &m_pCp);
         if (FAILED(hr))
         {
-            LOG_ERROR("Unable to FindConnectionPoint : 0x%08X", hr);
+            DBG_ERROR("Unable to FindConnectionPoint : 0x%08X", hr);
             __leave;
         }
 
         hr = m_pCp->Advise(m_pSink, &m_dwCookie);
         if (FAILED(hr))
         {
-            LOG_ERROR("Unable to Advise : 0x%08X", hr);
+            DBG_ERROR("Unable to Advise : 0x%08X", hr);
             __leave;
         }
 
-        LOG_INFO("listening to INetworkConnectionEvents... OK");
+        DBG_INFO("listening to INetworkConnectionEvents... OK");
 
         cv.notify_all();
 
@@ -136,7 +136,7 @@ void NetworkDetector::Run()
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        LOG_ERROR("Handled exception in network detection");
+        DBG_ERROR("Handled exception in network detection");
     }
 }
 
@@ -183,7 +183,7 @@ void NetworkDetector::Start(NETCONN_CHANGE_CALLBACK Callback)
             m_listener_tid = GetCurrentThreadId();
             Run();
             Reset();
-            LOG_INFO("NetworkDetector tid=%u is shutting down..", m_listener_tid);
+            DBG_INFO("NetworkDetector tid=%u is shutting down..", m_listener_tid);
             m_listener_tid = 0;
             isRunning = false;
             cv.notify_all();
@@ -191,7 +191,7 @@ void NetworkDetector::Start(NETCONN_CHANGE_CALLBACK Callback)
 
     if (netDetectThread.joinable())
     {
-        LOG_INFO("NetworkDetector is starting...");
+        DBG_INFO("NetworkDetector is starting...");
         {
             std::unique_lock<std::mutex> lock(m_lock);
             // Wait for up to NETDETECTOR_COM_SETTLE_MS ms until:
@@ -202,16 +202,16 @@ void NetworkDetector::Start(NETCONN_CHANGE_CALLBACK Callback)
             while (isRunning && cv.wait_for(lock, std::chrono::milliseconds(NETDETECTOR_COM_SETTLE_MS))
                 == std::cv_status::timeout && (retry < max_retries))
             {
-                LOG_INFO("NetworkDetector starting up... [%u]", retry);
+                DBG_INFO("NetworkDetector starting up... [%u]", retry);
                 retry++;
             }
-            LOG_INFO("NetworkDetector tid=%u running=%u", m_listener_tid, isRunning);
+            DBG_INFO("NetworkDetector tid=%u running=%u", m_listener_tid, isRunning);
         }
     }
     else
     {
         std::lock_guard<std::mutex> lk(m_lock);
-        LOG_ERROR("NetworkDetector thread can't be started!");
+        DBG_ERROR("NetworkDetector thread can't be started!");
         isRunning = false;
     }
 }
@@ -231,19 +231,19 @@ void NetworkDetector::Stop()
                 // isRunning is false. Alternatively, we may have never gotten
                 // a thread_id.
                 netDetectThread.detach();
-                LOG_ERROR("NetworkDetector thread unable to be shut down.");
+                DBG_ERROR("NetworkDetector thread unable to be shut down.");
             }
             else
             {
                 lk.unlock();
                 netDetectThread.join();
-                LOG_INFO("NetworkDetector tid=%u has stopped.", m_listener_tid);
+                DBG_INFO("NetworkDetector tid=%u has stopped.", m_listener_tid);
             }
         }
         catch (std::system_error& ex)
         {
             UNREFERENCED_PARAMETER(ex);
-            LOG_ERROR("NetworkDetector tid=%u is already stopped.", m_listener_tid);
+            DBG_ERROR("NetworkDetector tid=%u is already stopped.", m_listener_tid);
         }
     }
 }

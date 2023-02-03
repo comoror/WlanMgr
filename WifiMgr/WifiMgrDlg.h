@@ -15,14 +15,16 @@ public:
 	static void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
 	static void Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	static void Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity);
+	static void Dump3(BOOL bIsRecovery, int iStep);
 	static void RefreshUI(CWifiMgrDlg* pThis);
 
 	static CWifiMgrDlg* m_pThis;
 
 	CWifiMgrDlg(CWnd* pParent = nullptr);	// 标准构造函数
 
-	void WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData);
-	void WriteLog2(GUID connectionId, DWORD newConnectivity);
+	void WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData);
+	void WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectivity);
+	void WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep);
 	void RefreshWifiList();
 
 	CString m_strSsidSelected;
@@ -38,7 +40,13 @@ public:
 
 // 实现
 protected:
-	HICON m_hIcon;
+	HICON	m_hIcon;
+	HACCEL	m_hAccel;
+	CMenu	m_menuListLog;
+	CMenu*	m_popMenu;
+
+	BOOL	m_bCheckAutoScroll;
+
 	CChannelDlg* m_pDlgChannel;
 
 	// 生成的消息映射函数
@@ -59,4 +67,12 @@ public:
 	afx_msg void OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnBnClickedButtonChannel();
 	afx_msg void OnNMDblclkList2(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnBnClickedCheckRecovery();
+	BOOL m_bRecovery;
+	afx_msg void OnNMRClickList1(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnLogAutoScroll();
+	afx_msg void OnLogClear();
+	afx_msg void OnLogSave();
+	afx_msg void OnAcceleratorCtrlX();
+	virtual BOOL PreTranslateMessage(MSG* pMsg);
 };

@@ -11,6 +11,7 @@ typedef struct _WifiInfo
 	DWORD	index;
 	DWORD	indexIf;
 	GUID	guidIf;
+	DWORD	dwScore;
 
 	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
 	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
@@ -53,6 +54,16 @@ typedef struct _WifiProfile
 	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
 }WifiProfile, *PWifiProfile;
 
+enum class WIFI_STATUS
+{
+	initial,
+	connecting,
+	connected,
+	connected_fail,
+	disconnecting,
+	disconnected,
+};
+
 class CWifiMgr
 {
 public:
@@ -70,20 +81,31 @@ public:
 	DWORD	RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool bRegister, PVOID pContext);
 
 	DWORD	Rescan();
-	DWORD	Connect(WifiInfo info, wchar_t* pProfileName);
+	DWORD	Connect(WifiInfo info, CONST WCHAR* pProfileName);
 	DWORD	Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = FALSE);
 	DWORD	Connect3(WifiInfo info);
 	DWORD	DisConnect(DWORD dwIndexIf = 0);
 	DWORD   Forget(WCHAR* pwszProfileName);
 
+	BOOL	GetRadioState();
 	SIZE_T	GetAvailableWifi();
+
 	BOOL	isConnected(DWORD dwIndexIf = 0);
+
+	VOID	SetRadioState(BOOL bState);
+	//VOID	SetLastConnected(DOT11_SSID ssid);
+
+	//VOID	DoRecovery();
+
+	bool	m_bHasAutoWifi;			//Wifi列表有自动连接的热点
+	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
 
 	std::vector<WifiInfo> m_vecAvailableWifi;
 	std::map<DWORD, std::vector<WifiChannel>> m_mapChannels;
 
 private:
 	HANDLE	m_wlanHandle;
+	BOOL	m_bRadioState;
 
 	std::mutex	m_mtxVec;
 	std::vector<WifiProfile> m_vecProfiles;

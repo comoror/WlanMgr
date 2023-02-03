@@ -112,6 +112,11 @@ static const char* notifyInfoAuth[] = {
 #endif
 };
 
+CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
+static bool g_bWiFiRecovery = false;
+
+int			g_iCloseReason = 0;			//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡
+WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
 
 static CNetMon& InstanceOfNetworkMonitor()
 {
@@ -119,11 +124,101 @@ static CNetMon& InstanceOfNetworkMonitor()
 	return instance;
 }
 
-CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity)
 {
 	std::thread t(&CWifiMgrDlg::Dump2, m_pThis, connectionId, newConnectivity);
 	t.detach();
+}
+
+//0		开始执行恢复   
+//1		已连接或正在连接，退出   
+//2		有自动连接WiFi，退出
+//3		重连上次连接WiFi成功
+//4		重连上次连接WiFi失败
+//5		重连评分最好WiFi成功
+//6		重连评分最好WiFi失败
+
+VOID DoRecovery()
+{
+	if (!g_iCloseReason)
+	{
+		DBG_INFO("wifi is disconnected by user, no need to manual connect");
+		return;
+	}
+
+	std::thread([] {
+		CWifiMgrDlg::Dump3(TRUE, 0);
+		}).detach();
+
+	//0、如果正在连接或者已经连接，不再尝试连接
+	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
+	{
+		DBG_INFO("wifi is connecting or connected, quit recovery");
+		std::thread([] {
+			CWifiMgrDlg::Dump3(TRUE, 1);
+			}).detach();
+		return;
+	}
+
+	//1、是否有自动连接的WiFi，如果有，由系统连接
+	if (CWifiMgr::getInstance().m_bHasAutoWifi)
+	{
+		DBG_INFO("has auto connect wifi, quit recovery");
+		std::thread([] {
+			CWifiMgrDlg::Dump3(TRUE, 2);
+			}).detach();
+		return;
+	}
+
+	//2、如果没有自动连接的，首先尝试连接上一次的WiFi
+
+	if (g_iCloseReason != 1)
+	{
+		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
+		for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+		{
+			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
+			{
+				DBG_INFO("find last connect WiFi: %d", info.index);
+				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+				{
+					std::thread([] {
+						CWifiMgrDlg::Dump3(TRUE, 3);
+						}).detach();
+					DBG_INFO("=====重连上次热点成功====");
+					return;
+				}
+				else
+				{
+					DBG_INFO("=====重连上次热点失败====");
+					std::thread([] {
+						CWifiMgrDlg::Dump3(TRUE, 4);
+						}).detach();
+				}
+				break;
+			}
+		}
+	}
+
+	//3、如果连接上一次WiFi失败，尝试连接信号最好的WiFi
+	for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+	{
+		if (info.bHasProfile)
+		{
+			if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+			{
+				std::thread([] {
+					CWifiMgrDlg::Dump3(TRUE, 5);
+					}).detach();
+				DBG_INFO("=====重连成功====");
+				return;
+			}
+		}
+	}
+	std::thread([] {
+		CWifiMgrDlg::Dump3(TRUE, 6);
+		}).detach();
+	DBG_INFO("=====重连失败====");
 }
 
 void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
@@ -154,20 +249,71 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		if (NotificationCode <= wlan_notification_acm_end)
 		{
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
 		}
 		else
 		{
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
 		}
 
 		switch (NotificationCode)
 		{
+		case wlan_notification_acm_disconnecting:
+		{
+			g_wifiStatus = WIFI_STATUS::disconnecting;
+		}
+		break;
+
+		case wlan_notification_acm_disconnected:
+		{
+			if (CWifiMgr::getInstance().GetRadioState())
+			{
+				if (g_wifiStatus == WIFI_STATUS::disconnecting)
+				{
+					//1、用户切换Wifi或手动断开Wifi
+					DBG_INFO("--------手动切换Wifi或手动断开Wifi-----------");
+					g_iCloseReason = 0;
+				}
+				else
+				{
+					//2、Wifi自动断开（原Wifi信号消失）
+					DBG_INFO("--------自动断开Wifi-----------");
+					CWifiMgr::getInstance().Rescan();
+					g_iCloseReason = 1;
+				}
+			}
+			else
+			{
+				DBG_INFO("--------用户关闭了无线或打开了飞行模式-----------");
+				g_iCloseReason = 2;
+			}
+
+			g_wifiStatus = WIFI_STATUS::disconnected;
+
+			std::thread([] {
+				CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);
+				}).detach();
+		}
+		break;
+		case wlan_notification_acm_connection_start:
+		{
+			g_wifiStatus = WIFI_STATUS::connecting;
+		}
+		break;
 		case wlan_notification_acm_connection_complete:
 		{
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 			
-			DBG_OUT("wlanReasonCode(%d), ssid(%hs)", pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
+			if (pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
+			{
+				//CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
+
+				g_wifiStatus = WIFI_STATUS::connected;
+			}
+			else
+			{
+				g_wifiStatus = WIFI_STATUS::connected_fail;
+			}
 
 			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 			t.detach();
@@ -187,13 +333,27 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 		case wlan_notification_acm_interface_arrival:
 		{
-
+			if (g_bWiFiRecovery)
+			{
+				//scan immediately
+				std::thread([] {
+					CWifiMgr::getInstance().Rescan();
+					}).detach();
+			}
 		}
 		break;
 
 		case wlan_notification_acm_interface_removal:
 		{
+			if (CWifiMgr::getInstance().isConnected())
+			{
+				g_iCloseReason = 3;
+				std::thread([] {
+					CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);
+					}).detach();
+			}
 
+			CWifiMgr::getInstance().SetRadioState(FALSE);
 		}
 		break;
 
@@ -214,12 +374,12 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		if (NotificationCode <= wlan_notification_msm_end)
 		{
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
 		}
 		else
 		{
 			//Windows 10 22H2 会出现NotificationCode = 59
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
 		}
 
 		if (NotificationCode == wlan_notification_msm_radio_state_change)
@@ -228,10 +388,11 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
 				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
 			{
+				CWifiMgr::getInstance().SetRadioState(TRUE);
 			}
-			else if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_off) ||
-				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_off))
+			else
 			{
+				CWifiMgr::getInstance().SetRadioState(FALSE);
 			}
 		}
 	}
@@ -239,36 +400,68 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		if ((NotificationCode <= 3) && (NotificationCode >= 1))
 		{
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
 		}
 		else
 		{
-			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
+			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
 		}
 	}
 	else
 	{
-		DBG_OUT("source: 0x%08X", NotificationSource);
+		DBG_INFO("source: 0x%08X", NotificationSource);
 	}
 }
 
 void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
 {
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+
 	g_mtxDump.lock();
-	pThis->WriteLog(NotificationSource, NotificationCode, pData);
+	pThis->WriteLog(ct, NotificationSource, NotificationCode, pData);
 	g_mtxDump.unlock();
 }
 
 void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
 {
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+
 	g_mtxDump.lock();
-	m_pThis->WriteLog2(connectionId, newConnectivity);
+	m_pThis->WriteLog2(ct, connectionId, newConnectivity);
 	g_mtxDump.unlock();
 }
+
+void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStep)
+{
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+
+	g_mtxDump.lock();
+	m_pThis->WriteLog3(ct, bIsRecovery, iStep);
+	g_mtxDump.unlock();
+}
+
 
 void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
 {
 	CWifiMgr::getInstance().GetAvailableWifi();
+
+	if (g_bWiFiRecovery)
+	{
+		//0、如果正在连接或者已经连接，不再尝试连接
+		if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
+		{
+			DBG_INFO("wifi is connecting or connected, no need to manual connect");
+		}
+		else
+		{
+			std::thread([] {
+				DoRecovery();
+				}).detach();
+		}
+	}
 
 	pThis->RefreshWifiList();
 }
@@ -312,9 +505,14 @@ END_MESSAGE_MAP()
 
 CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent),
-	m_pDlgChannel(NULL)
+	m_pDlgChannel(NULL),
+	m_bRecovery(FALSE),
+	m_bCheckAutoScroll(TRUE)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+	m_hAccel = ::LoadAccelerators(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_ACCELERATOR1));
+	m_menuListLog.LoadMenu(IDR_MENU_LOG);
+	m_popMenu = m_menuListLog.GetSubMenu(0);
 
 	m_pThis = this;
 }
@@ -324,6 +522,7 @@ void CWifiMgrDlg::DoDataExchange(CDataExchange* pDX)
 	CDialogEx::DoDataExchange(pDX);
 	DDX_Control(pDX, IDC_LIST2, m_listWifi);
 	DDX_Control(pDX, IDC_LIST1, m_listLog);
+	DDX_Check(pDX, IDC_CHECK_RECOVERY, m_bRecovery);
 }
 
 BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
@@ -338,6 +537,12 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST2, &CWifiMgrDlg::OnLvnItemchangedList2)
 	ON_BN_CLICKED(IDC_BUTTON_CHANNEL, &CWifiMgrDlg::OnBnClickedButtonChannel)
 	ON_NOTIFY(NM_DBLCLK, IDC_LIST2, &CWifiMgrDlg::OnNMDblclkList2)
+	ON_BN_CLICKED(IDC_CHECK_RECOVERY, &CWifiMgrDlg::OnBnClickedCheckRecovery)
+	ON_NOTIFY(NM_RCLICK, IDC_LIST1, &CWifiMgrDlg::OnNMRClickList1)
+	ON_COMMAND(ID_LOG_AUTOSCROLL, &CWifiMgrDlg::OnLogAutoScroll)
+	ON_COMMAND(ID_LOG_CLEAR, &CWifiMgrDlg::OnLogClear)
+	ON_COMMAND(ID_LOG_SAVE, &CWifiMgrDlg::OnLogSave)
+	ON_COMMAND(ID_ACCELERATOR32778, &CWifiMgrDlg::OnAcceleratorCtrlX)
 END_MESSAGE_MAP()
 
 
@@ -376,9 +581,9 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.SetExtendedStyle(m_listWifi.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	int i = 0;
 	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 80);
-	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
-	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 150);
-	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 250);
+	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 200);
+	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 110);
+	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 200);
 	m_listWifi.InsertColumn(i++, L"连接状态", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"发送速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
@@ -396,12 +601,12 @@ BOOL CWifiMgrDlg::OnInitDialog()
 
 	m_listLog.SetExtendedStyle(m_listLog.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	i = 0;
-	m_listLog.InsertColumn(i++, L"时间", LVCFMT_LEFT, 200);
-	m_listLog.InsertColumn(i++, L"Source", LVCFMT_LEFT, 500);
+	m_listLog.InsertColumn(i++, L"Time", LVCFMT_LEFT, 150);
+	m_listLog.InsertColumn(i++, L"Source", LVCFMT_LEFT, 400);
 	m_listLog.InsertColumn(i++, L"Event/connectionId", LVCFMT_LEFT, 500);
-	m_listLog.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
-	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 200);
-	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 400);
+	m_listLog.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 150);
+	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 150);
+	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 600);
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
@@ -492,11 +697,11 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 	
 	WifiInfo info = CWifiMgr::getInstance().m_vecAvailableWifi[index];
 
-	if (info.bIsConnected)
-	{
-		MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
-		return;
-	}
+	//if (info.bIsConnected)
+	//{
+	//	MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
+	//	return;
+	//}
 
 	if ((!info.bHasProfile))
 	{
@@ -625,7 +830,7 @@ BOOL CWifiMgrDlg::DestroyWindow()
 	return CDialogEx::DestroyWindow();
 }
 
-void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
+void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData)
 {
 	int i = m_listLog.GetItemCount();
 
@@ -636,8 +841,6 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 	CString strCode;
 	CString strReason;
 
-	SYSTEMTIME ct;
-	GetLocalTime(&ct);
 	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
 	switch (NotificationSource)
@@ -715,7 +918,7 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 				WCHAR bufReason[MAX_PATH] = { 0 };
 				if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
 				{
-					DBG_OUT("dwReasonCode: %ws", bufReason);
+					DBG_INFO("dwReasonCode: %ws", bufReason);
 					strReason = CString(bufReason);
 				}
 			}
@@ -780,7 +983,10 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 	m_listLog.SetItemText(i, 4, strCode);
 	m_listLog.SetItemText(i, 5, strReason);
 
-	m_listLog.EnsureVisible(i, FALSE);
+	if (m_bCheckAutoScroll)
+	{
+		m_listLog.EnsureVisible(i, FALSE);
+	}
 }
 
 std::string guid_to_string(GUID guid) {
@@ -795,7 +1001,7 @@ std::string guid_to_string(GUID guid) {
 	return result;
 }
 
-void CWifiMgrDlg::WriteLog2(GUID connectionId, DWORD newConnectivity)
+void CWifiMgrDlg::WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectivity)
 {
 	int i = m_listLog.GetItemCount();
 
@@ -806,8 +1012,6 @@ void CWifiMgrDlg::WriteLog2(GUID connectionId, DWORD newConnectivity)
 	CString strCode;
 	CString strReason;
 
-	SYSTEMTIME ct;
-	GetLocalTime(&ct);
 	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
 	strSource = _T("网络连接状态变化");
@@ -846,7 +1050,75 @@ void CWifiMgrDlg::WriteLog2(GUID connectionId, DWORD newConnectivity)
 	m_listLog.SetItemText(i, 4, strCode);
 	m_listLog.SetItemText(i, 5, strReason);
 
-	m_listLog.EnsureVisible(i, FALSE);
+	if (m_bCheckAutoScroll)
+	{
+		m_listLog.EnsureVisible(i, FALSE);
+	}
+}
+
+void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep)
+{
+	int i = m_listLog.GetItemCount();
+
+	CString strTime;
+	CString strSource;
+	CString strEvent;
+	CString strSsid;
+	CString strCode;
+	CString strReason;
+
+	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
+
+	strSource = _T("断网恢复");
+	if (bIsRecovery)
+	{
+		strEvent = _T("执行恢复");
+
+		//0		开始执行恢复   
+		//1		已连接或正在连接，退出   
+		//2		有自动连接WiFi，退出
+		//3		重连上次连接WiFi成功
+		//4		重连上次连接WiFi失败
+		//5		重连评分最好WiFi成功
+		//6		重连评分最好WiFi失败
+		switch (iStep)
+		{
+		case 0:		strReason = _T("开始执行恢复");		break;
+		case 1:		strReason = _T("已连接或正在连接，退出");		break;
+		case 2:		strReason = _T("有自动连接WiFi，退出");		break;
+		case 3:		strReason = _T("重连上次连接WiFi成功");		break;
+		case 4:		strReason = _T("重连上次连接WiFi失败");		break;
+		case 5:		strReason = _T("重连评分最好WiFi成功");		break;
+		case 6:		strReason = _T("重连评分最好WiFi失败");		break;
+		default:	strEvent = _T("未知操作");		break;
+		}
+	}
+	else
+	{
+		strEvent = _T("断开原因");
+
+		//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡
+		switch (iStep)
+		{
+		case 0:		strReason = _T("用户手动断开");		break;
+		case 1:		strReason = _T("WiFi自动断开");		break;
+		case 2:		strReason = _T("无线关闭或飞行模式打开");		break;
+		case 3:		strReason = _T("网卡禁用");		break;
+		default:	strEvent = _T("未知操作");		break;
+		}
+	}
+
+	m_listLog.InsertItem(i, strTime);
+	m_listLog.SetItemText(i, 1, strSource);
+	m_listLog.SetItemText(i, 2, strEvent);
+	m_listLog.SetItemText(i, 3, strSsid);
+	m_listLog.SetItemText(i, 4, strCode);
+	m_listLog.SetItemText(i, 5, strReason);
+
+	if (m_bCheckAutoScroll)
+	{
+		m_listLog.EnsureVisible(i, FALSE);
+	}
 }
 
 void CWifiMgrDlg::RefreshWifiList()
@@ -1075,4 +1347,159 @@ void CWifiMgrDlg::OnNMDblclkList2(NMHDR* pNMHDR, LRESULT* pResult)
 		m_pDlgChannel->SetWindowPos(NULL, iXpos, iYpos, 0, 0, SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOZORDER);
 		m_pDlgChannel->ShowWindow(SW_SHOW);
 	}
+}
+
+
+void CWifiMgrDlg::OnBnClickedCheckRecovery()
+{
+	// TODO: 在此添加控件通知处理程序代码
+	UpdateData();
+	g_bWiFiRecovery = (m_bRecovery) ? true : false;
+}
+
+
+void CWifiMgrDlg::OnNMRClickList1(NMHDR* pNMHDR, LRESULT* pResult)
+{
+	LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
+	// TODO: 在此添加控件通知处理程序代码
+	*pResult = 0;
+
+	DWORD	dwPos = GetMessagePos();
+	CPoint	point(LOWORD(dwPos), HIWORD(dwPos));
+
+	m_popMenu->TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this);
+}
+
+void CWifiMgrDlg::OnLogAutoScroll()
+{
+	// TODO: 在此添加命令处理程序代码
+	m_bCheckAutoScroll = !m_bCheckAutoScroll;
+	
+	if (m_bCheckAutoScroll)
+	{
+		m_popMenu->CheckMenuItem(ID_LOG_AUTOSCROLL, MF_BYCOMMAND | MF_CHECKED);
+	}
+	else
+	{
+		m_popMenu->CheckMenuItem(ID_LOG_AUTOSCROLL, MF_BYCOMMAND | MF_UNCHECKED);
+	}
+}
+
+void CWifiMgrDlg::OnLogClear()
+{
+	// TODO: 在此添加命令处理程序代码
+	m_listLog.DeleteAllItems();
+}
+
+
+void CWifiMgrDlg::OnLogSave()
+{
+	// TODO: 在此添加命令处理程序代码
+	int nRows = m_listLog.GetItemCount();
+	if (nRows == 0)
+	{
+		return;
+	}
+
+	TCHAR filePath[MAX_PATH] = { 0 };
+	GetCurrentDirectory(MAX_PATH, filePath);
+
+	CString  fileName;
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+	fileName.Format(_T("%04d-%02d-%02d %02d%02d%02d%03d.csv"), ct.wYear, ct.wMonth, ct.wDay, ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
+
+	CString filePathName = CString(filePath) + _T("\\") + fileName;
+
+	CFile file;
+	if (!file.Open(filePathName, CFile::modeCreate | CFile::modeWrite))
+	{
+		return;
+	}
+
+	CString strColumnName;
+	CHeaderCtrl* pHead = m_listLog.GetHeaderCtrl();
+
+	int nCols = pHead->GetItemCount();
+	for (int i = 0; i < nCols; i++)
+	{
+		HDITEM	hdi;
+		TCHAR	lpBuffer[256] = { 0 };
+
+		hdi.mask = HDI_TEXT;
+		hdi.pszText = lpBuffer;
+		hdi.cchTextMax = 256;
+
+		pHead->GetItem(i, &hdi);
+		strColumnName += lpBuffer;
+		strColumnName += ",";
+	}
+	strColumnName += "\n";
+	file.Write(strColumnName, strColumnName.GetLength() * sizeof(TCHAR));
+
+	int i = 0;
+	while (i < nRows)
+	{
+		CString strContent;
+		int j = 0;
+		while (j < nCols)
+		{
+			CString strCell = m_listLog.GetItemText(i, j++);
+			strContent += strCell;
+			strContent += ",";
+		}
+		strContent += "\n";
+		file.Write(strContent, strContent.GetLength() * sizeof(TCHAR));
+		i++;
+	}
+	file.Flush();
+	file.Close();
+
+	MessageBox(_T("保存成功！") + fileName);
+}
+
+void CWifiMgrDlg::OnAcceleratorCtrlX()
+{
+	// TODO: 在此添加命令处理程序代码
+	m_listLog.DeleteAllItems();
+}
+
+
+BOOL CWifiMgrDlg::PreTranslateMessage(MSG* pMsg)
+{
+	// TODO: 在此添加专用代码和/或调用基类
+	if (m_hAccel)
+	{
+		if (::TranslateAccelerator(m_hWnd, m_hAccel, pMsg))
+		{
+			return(TRUE);
+		}
+		else
+		{
+			/*if(pMsg->message == WM_KEYDOWN)
+			{
+				if(int(pMsg->wParam) == VK_F5 )
+				{
+					OnAcceleratorF5();
+				}
+				else if(GetAsyncKeyState(VK_CONTROL))
+				{
+					if( pMsg->wParam == 'O')
+						OnAcceleratorCtrlO();
+					else if( pMsg->wParam == 'F')
+						OnAcceleratorCtrlF();
+					else if( pMsg->wParam == 'T')
+						OnAcceleratorCtrlT();
+					else if( pMsg->wParam == 'J')
+						OnAcceleratorCtrlJ();
+					else if( pMsg->wParam == 'M')
+						OnAcceleratorCtrlM();
+					else if( pMsg->wParam == 'L')
+						OnAcceleratorCtrlL();
+				}
+			}*/
+		}
+	}
+
+	return CDialogEx::PreTranslateMessage(pMsg);
 }
