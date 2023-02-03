@@ -67,3 +67,17 @@ std::string& util_string::replace_with(std::string& str, const std::string& olds
 
 	return str;
 }
+
+std::string util_string::guid_to_string(GUID guid)
+{
+	std::string result;
+	char buff[40] = { 0 }; // Maximum hyphenated GUID length with braces is 38 + null terminator
+	sprintf_s(buff, sizeof(buff),
+		"{%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX}",
+		guid.Data1, guid.Data2, guid.Data3,
+		guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3],
+		guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+	result = buff;
+	return result;
+}
+

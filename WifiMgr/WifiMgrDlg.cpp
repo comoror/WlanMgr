@@ -8,6 +8,7 @@
 #include "WifiMgrDlg.h"
 #include "afxdialogex.h"
 #include "CWifiMgr.h"
+#include "CNetMon.h"
 #include "CWifiAuthDlg.h"
 
 #include <thread>
@@ -92,6 +93,39 @@ static const char* notifyInfoONEX[] = {
 	"wlan_notification_onex_end					 ",
 };
 
+static const char* notifyInfoAuth[] = {
+	"INVALID",
+	"80211_OPEN", //1,
+	"80211_SHARED_KEY", //2,
+	"WPA", //3,
+	"WPA_PSK", //4,
+	"WPA_NONE", //5,               // used in NatSTA only
+	"RSNA", //6,
+	"RSNA_PSK", //7,
+	"WPA3", //8,               // means WPA3 Enterprise 192 bits
+	"WPA3_SAE", //9,
+#if (NTDDI_VERSION >= NTDDI_WIN10_VB)
+	"OWE", //10,
+#endif
+#if (NTDDI_VERSION >= NTDDI_WIN10_FE)
+	"WPA3_ENT", //11,
+#endif
+};
+
+
+static CNetMon& InstanceOfNetworkMonitor()
+{
+	static CNetMon instance;
+	return instance;
+}
+
+CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
+void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity)
+{
+	std::thread t(&CWifiMgrDlg::Dump2, m_pThis, connectionId, newConnectivity);
+	t.detach();
+}
+
 void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
 	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pNotifyData;
@@ -120,15 +154,26 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		if (NotificationCode <= wlan_notification_acm_end)
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
 		}
 		else
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
 		}
 
 		switch (NotificationCode)
 		{
+		case wlan_notification_acm_connection_complete:
+		{
+			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
+			
+			DBG_OUT("wlanReasonCode(%d), ssid(%hs)", pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
+
+			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
+			t.detach();
+		}
+		break;
+
 		case wlan_notification_acm_scan_complete:    //available network enumeration may be incorrect
 		{
 		}
@@ -140,52 +185,22 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		}
 			break;
 
-		case wlan_notification_acm_disconnecting:
+		case wlan_notification_acm_interface_arrival:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
-			LOG_TRACE("wlan_notification_acm_disconnecting: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
 		}
-			break;
+		break;
 
-		case wlan_notification_acm_disconnected:
+		case wlan_notification_acm_interface_removal:
 		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
 
-			LOG_TRACE("wlan_notification_acm_disconnected: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
-		}
-			break;
-
-		case wlan_notification_acm_connection_start:
-		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
-
-			LOG_TRACE("wlan_notification_acm_connection_start: ssid(%hs)", pConnData->dot11Ssid.ucSSID);
-		}
-			break;
-		case wlan_notification_acm_connection_attempt_fail:
-		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
-
-			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)",pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
-		}
-			break;
-
-		case wlan_notification_acm_connection_complete:
-		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
-			
-			LOG_TRACE("wlanReasonCode(%d), ssid(%hs)", pConnData->wlanReasonCode, pConnData->dot11Ssid.ucSSID);
-
-			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-			t.detach();
 		}
 		break;
 
 		//case wlan_notification_acm_profile_change:
 		//{
 		//  //pConnData is NULL
-		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)pData;
+		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 		// 
 		//	std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 		//	t.detach();
@@ -199,28 +214,41 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		if (NotificationCode <= wlan_notification_msm_end)
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
 		}
 		else
 		{
 			//Windows 10 22H2 会出现NotificationCode = 59
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
+		}
+
+		if (NotificationCode == wlan_notification_msm_radio_state_change)
+		{
+			PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)data->pData;
+			if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
+				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
+			{
+			}
+			else if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_off) ||
+				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_off))
+			{
+			}
 		}
 	}
 	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
 	{
 		if ((NotificationCode <= 3) && (NotificationCode >= 1))
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
 		}
 		else
 		{
-			LOG_TRACE("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
+			DBG_OUT("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
 		}
 	}
 	else
 	{
-		LOG_TRACE("source: 0x%08X", NotificationSource);
+		DBG_OUT("source: 0x%08X", NotificationSource);
 	}
 }
 
@@ -228,6 +256,13 @@ void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD Notif
 {
 	g_mtxDump.lock();
 	pThis->WriteLog(NotificationSource, NotificationCode, pData);
+	g_mtxDump.unlock();
+}
+
+void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
+{
+	g_mtxDump.lock();
+	m_pThis->WriteLog2(connectionId, newConnectivity);
 	g_mtxDump.unlock();
 }
 
@@ -280,6 +315,8 @@ CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
 	m_pDlgChannel(NULL)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+
+	m_pThis = this;
 }
 
 void CWifiMgrDlg::DoDataExchange(CDataExchange* pDX)
@@ -347,7 +384,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"自动连接", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"有密码", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 150);
 	m_listWifi.InsertColumn(i++, L"加密算法", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"协议数", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"协议支持", LVCFMT_CENTER, 100);
@@ -361,13 +398,15 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	i = 0;
 	m_listLog.InsertColumn(i++, L"时间", LVCFMT_LEFT, 200);
 	m_listLog.InsertColumn(i++, L"Source", LVCFMT_LEFT, 500);
-	m_listLog.InsertColumn(i++, L"Event", LVCFMT_LEFT, 500);
+	m_listLog.InsertColumn(i++, L"Event/connectionId", LVCFMT_LEFT, 500);
 	m_listLog.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 250);
 	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 200);
 	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 400);
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+
+	InstanceOfNetworkMonitor().RegisteCallback((NETCONN_CHANGE_CALLBACK)OnNetConnChangeCallback);
 
 	m_pDlgChannel = new CChannelDlg();
 	m_pDlgChannel->Create(IDD_DIALOG_CHANNEL, this);
@@ -579,6 +618,8 @@ BOOL CWifiMgrDlg::DestroyWindow()
 	delete m_pDlgChannel;
 	m_pDlgChannel = NULL;
 
+	InstanceOfNetworkMonitor().UnRegisteCallback();
+
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, false, NULL);
 
 	return CDialogEx::DestroyWindow();
@@ -642,7 +683,7 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 		break;
 		default:
 		{
-			strSource = _T("Unknown");
+			strSource.Format(_T("Unknown: %d"), NotificationSource);
 		}
 		break;
 	}
@@ -674,7 +715,7 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 				WCHAR bufReason[MAX_PATH] = { 0 };
 				if (ERROR_SUCCESS == WlanReasonCodeToString(pConnData->wlanReasonCode, MAX_PATH, bufReason, NULL))
 				{
-					LOG_TRACE("dwReasonCode: %ws", bufReason);
+					DBG_OUT("dwReasonCode: %ws", bufReason);
 					strReason = CString(bufReason);
 				}
 			}
@@ -742,6 +783,72 @@ void CWifiMgrDlg::WriteLog(DWORD NotificationSource, DWORD ncode, PVOID pData)
 	m_listLog.EnsureVisible(i, FALSE);
 }
 
+std::string guid_to_string(GUID guid) {
+	std::string result;
+	char buff[40] = { 0 }; // Maximum hyphenated GUID length with braces is 38 + null terminator
+	sprintf_s(buff, sizeof(buff),
+		"{%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX}",
+		guid.Data1, guid.Data2, guid.Data3,
+		guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3],
+		guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+	result = buff;
+	return result;
+}
+
+void CWifiMgrDlg::WriteLog2(GUID connectionId, DWORD newConnectivity)
+{
+	int i = m_listLog.GetItemCount();
+
+	CString strTime;
+	CString strSource;
+	CString strEvent;
+	CString strSsid;
+	CString strCode;
+	CString strReason;
+
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
+
+	strSource = _T("网络连接状态变化");
+	strEvent.Format(_T("%hs"), guid_to_string(connectionId).c_str());
+	strCode.Format(_T("0x%04X"), newConnectivity);
+
+	//DISCONNECTED = 0,
+	//IPV4_NOTRAFFIC = 0x1,
+	//IPV6_NOTRAFFIC = 0x2,
+	//IPV4_SUBNET = 0x10,
+	//IPV4_LOCALNETWORK = 0x20,
+	//IPV4_INTERNET = 0x40,
+	//IPV6_SUBNET = 0x100,
+	//IPV6_LOCALNETWORK = 0x200,
+	//IPV6_INTERNET = 0x400
+	if (newConnectivity == 0)
+	{
+		strReason += _T("DISCONNECTED");
+	}
+	else
+	{								  
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV4_NOTRAFFIC)?_T("IPV4_NOTRAFFIC | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_NOTRAFFIC)?_T("IPV6_NOTRAFFIC | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV4_SUBNET)?_T("IPV4_SUBNET | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV4_LOCALNETWORK)?_T("IPV4_LOCALNETWORK | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV4_INTERNET)?_T("IPV4_INTERNET | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_SUBNET)?_T("IPV6_SUBNET | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_LOCALNETWORK)?_T("IPV6_LOCALNETWORK | "):_T("");
+		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_INTERNET)?_T("IPV6_INTERNET | "):_T("");
+	}
+
+	m_listLog.InsertItem(i, strTime);
+	m_listLog.SetItemText(i, 1, strSource);
+	m_listLog.SetItemText(i, 2, strEvent);
+	m_listLog.SetItemText(i, 3, strSsid);
+	m_listLog.SetItemText(i, 4, strCode);
+	m_listLog.SetItemText(i, 5, strReason);
+
+	m_listLog.EnsureVisible(i, FALSE);
+}
+
 void CWifiMgrDlg::RefreshWifiList()
 {
 	int i = 0;
@@ -775,7 +882,14 @@ void CWifiMgrDlg::RefreshWifiList()
 		strProtoCount.Format(_T("%d"), info.nProtos);
 		strProtos.Format(_T("%hs"), info.szProtos);
 		strChannels.Format(_T("%d"), info.nChannels);
-		strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
+		if (info.dot11DefaultAuthAlgorithm < ARRAYSIZE(notifyInfoAuth))
+		{
+			strAuth.Format(_T("%hs"), notifyInfoAuth[info.dot11DefaultAuthAlgorithm]);
+		}
+		else
+		{
+			strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
+		}
 		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
 
 		switch (info.ulFreqIndex)

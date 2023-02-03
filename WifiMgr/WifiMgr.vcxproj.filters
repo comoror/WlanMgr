@@ -54,6 +54,9 @@
     <ClInclude Include="CChannelDlg.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="CNetMon.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WifiMgr.cpp">
@@ -79,6 +82,9 @@
     </ClCompile>
     <ClCompile Include="CChannelDlg.cpp">
       <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="CNetMon.cpp">
+      <Filter>Helpers</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

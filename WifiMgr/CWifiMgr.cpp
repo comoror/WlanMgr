@@ -9,25 +9,25 @@
 
 CWifiMgr::CWifiMgr()
 {
-	LOG_TRACE("CWifiMgr");
+	DBG_OUT("CWifiMgr");
 
 	DWORD dwRes = 0;
 	DWORD dwClientVersion = 2;   //2：Client version for Windows Vista and Windows Server 2008
 	DWORD dwCurVersion = 0;
 	if ((dwRes = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
 	{
-		LOG_TRACE("WlanOpenHandle() fail: %d", dwRes);
+		DBG_OUT("WlanOpenHandle() fail: %d", dwRes);
 		m_wlanHandle = NULL;
 	}
 	else
 	{
-		LOG_TRACE("WlanOpenHandle() ok.");
+		DBG_OUT("WlanOpenHandle() ok.");
 	}
 }
 
 CWifiMgr::~CWifiMgr()
 {
-	LOG_TRACE("~CWifiMgr");
+	DBG_OUT("~CWifiMgr");
 
 	m_vecAvailableWifi.clear();
 	m_vecProfiles.clear();
@@ -43,7 +43,7 @@ DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool is
 {
 	if (m_wlanHandle == NULL)
 	{
-		LOG_TRACE("Invalid Wlan Hanle.");
+		DBG_OUT("Invalid Wlan Hanle.");
 		return -1;
 	}
 
@@ -57,11 +57,11 @@ DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool is
 			WLAN_NOTIFICATION_CALLBACK(callbackfunc),
 			pContext, nullptr, nullptr)) != ERROR_SUCCESS)
 		{
-			LOG_TRACE("WlanRegisterNotification() register fail %d", dwRes);
+			DBG_OUT("WlanRegisterNotification() register fail %d", dwRes);
 		}
 		else
 		{
-			LOG_TRACE("WlanRegisterNotification() register ok.");
+			DBG_OUT("WlanRegisterNotification() register ok.");
 		}
 	}
 	else
@@ -71,11 +71,11 @@ DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool is
 			NULL,
 			NULL, nullptr, nullptr)) != ERROR_SUCCESS)// dispose wlan callback
 		{
-			LOG_TRACE("WlanRegisterNotification() unregister fail %d.", dwRes);
+			DBG_OUT("WlanRegisterNotification() unregister fail %d.", dwRes);
 		}
 		else
 		{
-			LOG_TRACE("WlanRegisterNotification() unregister ok.");
+			DBG_OUT("WlanRegisterNotification() unregister ok.");
 		}
 	}
 	return dwRes;
@@ -110,13 +110,13 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
 	if (dwResult != ERROR_SUCCESS)
 	{
-		LOG_TRACE("WlanEnumInterfaces() fail: %d", dwResult);
+		DBG_OUT("WlanEnumInterfaces() fail: %d", dwResult);
 		return 0;
 	}
 
 	if (pIfList->dwNumberOfItems == 0)// 网卡数为0
 	{
-		LOG_TRACE("no Wlan Device found");
+		DBG_OUT("no Wlan Device found");
 	}
 	else
 	{
@@ -141,7 +141,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 			if (dwResult != ERROR_SUCCESS)
 			{
-				LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+				DBG_OUT("WlanGetAvailableNetworkList() fail: %d", dwResult);
 				continue;
 			}
 
@@ -164,11 +164,11 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 				if (dwResult != ERROR_SUCCESS)
 				{
-					LOG_TRACE("WlanQueryInterface() fail: %hs.", dwResult);
+					DBG_OUT("WlanQueryInterface() fail: %hs.", dwResult);
 				}
 				else
 				{
-					LOG_TRACE("current interface connected.");
+					DBG_OUT("current interface connected.");
 	
 					CHAR szMAC[MAX_PATH] = { 0 };
 					sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pConnectInfo->wlanAssociationAttributes.dot11Bssid[0]
@@ -178,9 +178,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[4]
 						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[5]);
 
-					LOG_TRACE("wlanAssociationAttributes.dot11Bssid: %hs", szMAC);
-					LOG_TRACE("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectInfo->wlanAssociationAttributes.ulTxRate);
-					LOG_TRACE("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectInfo->wlanAssociationAttributes.ulRxRate);
+					DBG_OUT("wlanAssociationAttributes.dot11Bssid: %hs", szMAC);
+					DBG_OUT("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectInfo->wlanAssociationAttributes.ulTxRate);
+					DBG_OUT("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectInfo->wlanAssociationAttributes.ulRxRate);
 				}
 			}
 
@@ -206,7 +206,8 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				pProfileList = NULL;
 			}
 
-			LOG_TRACE("Interface: %d", i);
+			DBG_OUT("Interface: %d", i);
+			DBG_OUT("Interface: %hs", util_string::guid_to_string(pIfInfo->InterfaceGuid).c_str());
 
 			for (DWORD j = 0; j < pNetworkList->dwNumberOfItems; j++)
 			{
@@ -222,25 +223,27 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				{
 					if (strcmp(info.szSSID, ucSSID) == 0)
 					{
-						LOG_TRACE("Already Exist: %hs.", info.szSSID);
+						DBG_OUT("Already Exist: %hs.", info.szSSID);
 						bAlreadyExist = TRUE;
 					}
 				}
 				if (bAlreadyExist)
 					continue;
 
-				LOG_TRACE("Network: %d", j);
-				LOG_TRACE("\tLength:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
-				//LOG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
-				//LOG_TRACE("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
-				//LOG_TRACE("\tHas Profile: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? "True" : "False");
-				//LOG_TRACE("\tConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
-				//LOG_TRACE("\tSecurityEnabled: %hs", (pNetwork->bSecurityEnabled) ? "True" : "False");
-				LOG_TRACE("\tNetworkConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
-				LOG_TRACE("\tdot11BssType: %d", pNetwork->dot11BssType);
+				DBG_OUT("Network: %d", j);
+				DBG_OUT("\tLength:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
+				//DBG_OUT("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
+				//DBG_OUT("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
+				//DBG_OUT("\tHas Profile: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? "True" : "False");
+				//DBG_OUT("\tConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				//DBG_OUT("\tSecurityEnabled: %hs", (pNetwork->bSecurityEnabled) ? "True" : "False");
+				DBG_OUT("\tNetworkConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
+				DBG_OUT("\tdot11DefaultAuthAlgorithm: %d", pNetwork->dot11DefaultAuthAlgorithm);
+				DBG_OUT("\tdot11DefaultCipherAlgorithm: %d", pNetwork->dot11DefaultCipherAlgorithm);
+				DBG_OUT("\tdot11BssType: %d", pNetwork->dot11BssType);
 				if (!pNetwork->bNetworkConnectable)
 				{
-					LOG_TRACE("wlanNotConnectableReason: %d", pNetwork->wlanNotConnectableReason);
+					DBG_OUT("wlanNotConnectableReason: %d", pNetwork->wlanNotConnectableReason);
 					continue;
 				}
 
@@ -284,7 +287,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 						strcat_s(info.szProtos, "?");
 						break;
 					}
-					LOG_TRACE("\tdot11PhyTypes:%d", pNetwork->dot11PhyTypes[n]);
+					DBG_OUT("\tdot11PhyTypes:%d", pNetwork->dot11PhyTypes[n]);
 				}
 
 				info.ulSignalStrength = pNetwork->wlanSignalQuality;
@@ -303,7 +306,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					if (ERROR_SUCCESS != (dwResult = WlanGetProfile(m_wlanHandle,
 						&pIfInfo->InterfaceGuid, pNetwork->strProfileName, NULL, &pXmlContent, NULL, NULL)))
 					{
-						LOG_TRACE("WlanGetProfile() failed: %d", dwResult);
+						DBG_OUT("WlanGetProfile() failed: %d", dwResult);
 						info.bAutoConnect = FALSE;
 					}
 					else
@@ -377,7 +380,7 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 		&pBssList);
 	if (dwResult != ERROR_SUCCESS)
 	{
-		LOG_TRACE("WlanGetAvailableNetworkList() fail: %d", dwResult);
+		DBG_OUT("WlanGetAvailableNetworkList() fail: %d", dwResult);
 	}
 	else
 	{
@@ -391,16 +394,16 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 		{
 			PWLAN_BSS_ENTRY pBssEntry = &pBssList->wlanBssEntries[n];
 
-			LOG_TRACE("\tEntry: %d", n);
-			LOG_TRACE("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
-			LOG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
-			LOG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
-			LOG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
-			LOG_TRACE("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
-			LOG_TRACE("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
-			LOG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
-			LOG_TRACE("\t\tulIeOffset: %d", pBssEntry->ulIeOffset);
-			LOG_TRACE("\t\tulIeSize: %d", pBssEntry->ulIeSize);
+			DBG_OUT("\tEntry: %d", n);
+			DBG_OUT("\t\tdot11Ssid: %hs", pBssEntry->dot11Ssid.ucSSID);
+			DBG_OUT("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
+			DBG_OUT("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
+			DBG_OUT("\t\tlRssi: %d dbM", pBssEntry->lRssi);
+			DBG_OUT("\t\tuLinkQuality: %u", pBssEntry->uLinkQuality);
+			DBG_OUT("\t\tusCapabilityInformation: 0x%04X", pBssEntry->usCapabilityInformation);
+			DBG_OUT("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
+			DBG_OUT("\t\tulIeOffset: %d", pBssEntry->ulIeOffset);
+			DBG_OUT("\t\tulIeSize: %d", pBssEntry->ulIeSize);
 
 			CHAR szMAC[MAX_PATH] = { 0 };
 			sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pBssEntry->dot11Bssid[0]
@@ -409,7 +412,7 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				, pBssEntry->dot11Bssid[3]
 				, pBssEntry->dot11Bssid[4]
 				, pBssEntry->dot11Bssid[5]);
-			LOG_TRACE("\t\tdot11Bssid: %hs", szMAC);
+			DBG_OUT("\t\tdot11Bssid: %hs", szMAC);
 
 			if (pBssEntry->uLinkQuality > uMaxLinkQuality)
 			{
@@ -436,7 +439,7 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 						{
 							ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
 
-							LOG_TRACE("!!!find %hs already connected!!!", wifi.szSSID);
+							DBG_OUT("!!!find %hs already connected!!!", wifi.szSSID);
 
 							wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
 							wifi.ulLinkQuality = pBssEntry->uLinkQuality;
@@ -456,7 +459,7 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 					{
 						ASSERT(info->bIsConnected);
 
-						LOG_TRACE("!!!find %hs connected!!!", info->szSSID);
+						DBG_OUT("!!!find %hs connected!!!", info->szSSID);
 
 						info->ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
 						info->ulLinkQuality = pBssEntry->uLinkQuality;
@@ -472,11 +475,11 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 			//{
 			//	if ((pBssEntry->wlanRateSet.usRateSet[m]) & 0x8000)
 			//	{
-			//		LOG_TRACE("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+			//		DBG_OUT("\t\t\tBasic Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
 			//	}
 			//	else
 			//	{
-			//		LOG_TRACE("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
+			//		DBG_OUT("\t\t\tOther Rate(Mbps): %.1f", (pBssEntry->wlanRateSet.usRateSet[m] & 0x7fff) * 0.5);
 			//	}
 			//}
 
@@ -540,7 +543,7 @@ DWORD CWifiMgr::Rescan()
 {
 	if (m_wlanHandle == NULL)
 	{
-		LOG_TRACE("Invalid Wlan Hanle.");
+		DBG_OUT("Invalid Wlan Hanle.");
 		return -1;
 	}
 
@@ -556,7 +559,7 @@ DWORD CWifiMgr::Rescan()
 
 	if (pIfList->dwNumberOfItems == 0)// 网卡数为0
 	{
-		LOG_TRACE("no Wlan Device found");
+		DBG_OUT("no Wlan Device found");
 		WlanFreeMemory(pIfList);
 		pIfList = NULL;
 
@@ -571,11 +574,11 @@ DWORD CWifiMgr::Rescan()
 		dwResult = WlanScan(m_wlanHandle, (const GUID*)(&pIfInfo->InterfaceGuid), NULL, NULL, NULL);
 		if (dwResult != ERROR_SUCCESS)
 		{
-			LOG_TRACE("WlanScan() failed %d: %d", i, dwResult);
+			DBG_OUT("WlanScan() failed %d: %d", i, dwResult);
 		}
 		else
 		{
-			LOG_TRACE("WlanScan() ok %d", i);
+			DBG_OUT("WlanScan() ok %d", i);
 		}
 	}
 	WlanFreeMemory(pIfList);
@@ -616,16 +619,16 @@ DWORD CWifiMgr::Connect(WifiInfo info, wchar_t* pProfileName)
 		WCHAR bufReason[MAX_PATH] = { 0 };
 		if (ERROR_SUCCESS == WlanReasonCodeToString(dwRes, MAX_PATH, bufReason, NULL))
 		{
-			LOG_TRACE("WlanConnect() failed(%d): %ws", dwRes, bufReason);
+			DBG_OUT("WlanConnect() failed(%d): %ws", dwRes, bufReason);
 		}
 		else
 		{
-			LOG_TRACE("WlanConnect() failed: %d", dwRes);
+			DBG_OUT("WlanConnect() failed: %d", dwRes);
 		}
 	}
 	else
 	{
-		LOG_TRACE("WlanConnect() ok: %hs", info.szSSID);
+		DBG_OUT("WlanConnect() ok: %hs", info.szSSID);
 	}
 
 	return dwRes;
@@ -747,19 +750,19 @@ DWORD CWifiMgr::Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL 
 	{
 		switch (dwResult)
 		{
-		case ERROR_ACCESS_DENIED:		LOG_TRACE("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
-		case ERROR_ALREADY_EXISTS:		LOG_TRACE("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
-		case ERROR_INVALID_PARAMETER:	LOG_TRACE("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
-		case ERROR_NO_MATCH:			LOG_TRACE("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
-		case ERROR_BAD_PROFILE:			LOG_TRACE("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
+		case ERROR_ACCESS_DENIED:		DBG_OUT("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
+		case ERROR_ALREADY_EXISTS:		DBG_OUT("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
+		case ERROR_INVALID_PARAMETER:	DBG_OUT("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
+		case ERROR_NO_MATCH:			DBG_OUT("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
+		case ERROR_BAD_PROFILE:			DBG_OUT("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
 		default:
-			LOG_TRACE("WlanSetProfile() fail: %d", dwResult);
+			DBG_OUT("WlanSetProfile() fail: %d", dwResult);
 		}
 		
 		WCHAR bufReason[MAX_PATH] = { 0 };
 		if (ERROR_SUCCESS == WlanReasonCodeToString(dwReasonCode, MAX_PATH, bufReason, NULL))
 		{
-			LOG_TRACE("dwReasonCode: %ws", bufReason);
+			DBG_OUT("dwReasonCode: %ws", bufReason);
 		}
 		return dwResult;
 	}
@@ -837,19 +840,19 @@ DWORD CWifiMgr::Connect3(WifiInfo info)
 	{
 		switch (dwResult)
 		{
-		case ERROR_ACCESS_DENIED:		LOG_TRACE("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
-		case ERROR_ALREADY_EXISTS:		LOG_TRACE("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
-		case ERROR_INVALID_PARAMETER:	LOG_TRACE("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
-		case ERROR_NO_MATCH:			LOG_TRACE("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
-		case ERROR_BAD_PROFILE:			LOG_TRACE("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
+		case ERROR_ACCESS_DENIED:		DBG_OUT("WlanSetProfile() fail: ERROR_ACCESS_DENIED");	break;
+		case ERROR_ALREADY_EXISTS:		DBG_OUT("WlanSetProfile() fail: ERROR_ALREADY_EXISTS");	break;
+		case ERROR_INVALID_PARAMETER:	DBG_OUT("WlanSetProfile() fail: ERROR_INVALID_PARAMETER");	break;
+		case ERROR_NO_MATCH:			DBG_OUT("WlanSetProfile() fail: ERROR_NO_MATCH");	break;
+		case ERROR_BAD_PROFILE:			DBG_OUT("WlanSetProfile() fail: ERROR_BAD_PROFILE");	break;
 		default:
-			LOG_TRACE("WlanSetProfile() fail: %d", dwResult);
+			DBG_OUT("WlanSetProfile() fail: %d", dwResult);
 		}
 		
 		WCHAR bufReason[MAX_PATH] = { 0 };
 		if (ERROR_SUCCESS == WlanReasonCodeToString(dwReasonCode, MAX_PATH, bufReason, NULL))
 		{
-			LOG_TRACE("dwReasonCode: %ws", bufReason);
+			DBG_OUT("dwReasonCode: %ws", bufReason);
 		}
 		return dwResult;
 	}
@@ -871,7 +874,7 @@ DWORD CWifiMgr::DisConnect(DWORD dwIndexIf)
 			dwResult = WlanDisconnect(m_wlanHandle, &info.guidIf, NULL);
 			if (dwResult != ERROR_SUCCESS)
 			{
-				LOG_TRACE("WlanDisconnect() fail: %d", dwResult);
+				DBG_OUT("WlanDisconnect() fail: %d", dwResult);
 			}
 			break;
 		}
@@ -891,7 +894,7 @@ DWORD CWifiMgr::Forget(WCHAR* pwszProfileName)
 			dwResult = WlanDeleteProfile(m_wlanHandle, &info.guidIf, info.wszProfileName, NULL);
 			if (dwResult != ERROR_SUCCESS)
 			{
-				LOG_TRACE("WlanDeleteProfile() fail: %d", dwResult);
+				DBG_OUT("WlanDeleteProfile() fail: %d", dwResult);
 			}
 			break;
 		}

@@ -21,4 +21,6 @@ namespace util_string {
 	std::string& trim(std::string& s);
 
 	std::string& replace_with(std::string& str, const std::string& oldsubstr, const std::string& newsubstr);
+
+	std::string guid_to_string(GUID guid);
 };
