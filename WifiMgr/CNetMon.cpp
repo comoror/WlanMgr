@@ -36,9 +36,9 @@ HRESULT NetworkDetector::NetworkConnectionConnectivityChanged(GUID connectionId,
     auto updateConnStatusThread = std::thread([=]()
         {
             std::unique_lock<std::mutex> lock(m_lock);
-            if (funcCallback != nullptr)
+            if (m_funcCallback != nullptr)
             {
-                funcCallback(connectionId, newConnectivity);
+                m_funcCallback(connectionId, newConnectivity);
             }
 
             if ((newConnectivity == 0) || (newConnectivity & 0xFFF0))
@@ -70,7 +70,7 @@ void NetworkDetector::Run()
             __leave;
         }
 
-        isCoInitialized = true;
+        m_bIsCoInitialized = true;
 
         hr = CoCreateInstance(
             CLSID_NetworkListManager,
@@ -117,8 +117,9 @@ void NetworkDetector::Run()
 
         DBG_INFO("listening to INetworkConnectionEvents... OK");
 
-        cv.notify_all();
+        m_bIsRunning = true;
 
+        //can't use WaitForSingleObject();
         MSG msg;
         while (GetMessage(&msg, NULL, 0, 0) > 0)
         {
@@ -165,85 +166,74 @@ void NetworkDetector::Reset()
         m_pNlm = nullptr;
     };
 
-    if (isCoInitialized)
+    if (m_bIsCoInitialized)
     {
         CoUninitialize();
-        isCoInitialized = false;
+        m_bIsCoInitialized = false;
     }
 }
 
 void NetworkDetector::Start(NETCONN_CHANGE_CALLBACK Callback)
 {
-    funcCallback = Callback;
+    m_funcCallback = Callback;
+
+    ASSERT(m_bIsRunning == false);
 
     // Start a new thread. Notify waiters on exit.
-    netDetectThread = std::thread([this]()
+    m_threadNetDetect = std::thread([this]()
         {
-            isRunning = true;
-            m_listener_tid = GetCurrentThreadId();
+            m_tidListener = GetCurrentThreadId();
             Run();
             Reset();
-            DBG_INFO("NetworkDetector tid=%u is shutting down..", m_listener_tid);
-            m_listener_tid = 0;
-            isRunning = false;
-            cv.notify_all();
+            DBG_INFO("NetworkDetector tid=%u is shutting down..", m_tidListener);
+            m_tidListener = 0;
+            m_bIsRunning = false;
         });
 
-    if (netDetectThread.joinable())
+    if (m_threadNetDetect.joinable())
     {
         DBG_INFO("NetworkDetector is starting...");
+        int retry = 1;
+        while (!m_bIsRunning)
         {
-            std::unique_lock<std::mutex> lock(m_lock);
-            // Wait for up to NETDETECTOR_COM_SETTLE_MS ms until:
-            // - COM object is ready; OR
-            // - COM object can't be started (pre-Win 8 scenario)
-            int retry = 1;
-            constexpr int max_retries = 2;
-            while (isRunning && cv.wait_for(lock, std::chrono::milliseconds(NETDETECTOR_COM_SETTLE_MS))
-                == std::cv_status::timeout && (retry < max_retries))
-            {
-                DBG_INFO("NetworkDetector starting up... [%u]", retry);
-                retry++;
-            }
-            DBG_INFO("NetworkDetector tid=%u running=%u", m_listener_tid, isRunning);
+            DBG_INFO("NetworkDetector starting up... [%u]", retry++);
+            Sleep(10);
         }
+        DBG_INFO("NetworkDetector tid=%u", m_tidListener);
     }
     else
     {
-        std::lock_guard<std::mutex> lk(m_lock);
         DBG_ERROR("NetworkDetector thread can't be started!");
-        isRunning = false;
+        m_bIsRunning = false;
     }
 }
 
 void NetworkDetector::Stop()
 {
-    if (netDetectThread.joinable())
+    if (m_threadNetDetect.joinable())
     {
-        std::unique_lock<std::mutex> lk(m_lock);
         try {
-            if (!isRunning || m_listener_tid == 0 ||
-                !PostThreadMessage(m_listener_tid, NETDETECTOR_STOP, 0, NULL))
+            if (!m_bIsRunning || m_tidListener == 0 ||
+                !PostThreadMessage(m_tidListener, NETDETECTOR_STOP, 0, NULL))
             {
                 // Without detaching, we risk throwing an exception in the destructor.
                 // There is a chance that our code has finished, but the thread
                 // hasn't fully terminated, or the thread has already exited and
-                // isRunning is false. Alternatively, we may have never gotten
+                // m_bIsRunning is false. Alternatively, we may have never gotten
                 // a thread_id.
-                netDetectThread.detach();
+                m_threadNetDetect.detach();
                 DBG_ERROR("NetworkDetector thread unable to be shut down.");
             }
             else
             {
-                lk.unlock();
-                netDetectThread.join();
-                DBG_INFO("NetworkDetector tid=%u has stopped.", m_listener_tid);
+                m_threadNetDetect.join();
+                DBG_INFO("NetworkDetector tid=%u has stopped.", m_tidListener);
             }
         }
         catch (std::system_error& ex)
         {
             UNREFERENCED_PARAMETER(ex);
-            DBG_ERROR("NetworkDetector tid=%u is already stopped.", m_listener_tid);
+            DBG_ERROR("NetworkDetector tid=%u is already stopped.", m_tidListener);
         }
     }
 }

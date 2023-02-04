@@ -20,11 +20,11 @@ public:
         m_pCpc(nullptr),
         m_pCp(nullptr),
         m_lRef(0),
-        isRunning(false),
-        isCoInitialized(false),
+        m_bIsRunning(false),
+        m_bIsCoInitialized(false),
         m_dwCookie(0),
-        m_listener_tid(0),
-        funcCallback(nullptr)
+        m_tidListener(0),
+        m_funcCallback(nullptr)
     {};
 
     void Start(NETCONN_CHANGE_CALLBACK Callback);
@@ -38,15 +38,15 @@ private:
 
     ULONG                               m_lRef;
     std::mutex                          m_lock;
-    std::condition_variable             cv;
-    bool                                isRunning = false;
-    bool                                isCoInitialized = false;
-    std::thread                         netDetectThread;
-    DWORD                               m_listener_tid = 0;
+
+    bool                                m_bIsRunning = false;
+    bool                                m_bIsCoInitialized = false;
+    std::thread                         m_threadNetDetect;
+    DWORD                               m_tidListener = 0;
 
     DWORD                               m_dwCookie;
 
-    NETCONN_CHANGE_CALLBACK             funcCallback;
+    NETCONN_CHANGE_CALLBACK             m_funcCallback;
 
     void Run();
     void Reset();

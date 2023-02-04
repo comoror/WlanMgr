@@ -91,7 +91,7 @@ DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool is
 
 bool compareFuncWifi(WifiInfo& info1, WifiInfo& info2)
 {
-	return info1.ulSignalStrength > info2.ulSignalStrength;
+	return info1.dwScore > info2.dwScore;
 }
 
 bool compareFuncChannel(WifiChannel& ch1, WifiChannel& ch2)
@@ -117,7 +117,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	}
 	else
 	{
-		m_mtxVec.lock();
+		std::lock_guard<std::mutex> guard(m_mtxVec);
 
 		m_bHasAutoWifi = FALSE;
 		m_bIsConnected = FALSE;
@@ -268,21 +268,27 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					switch (pNetwork->dot11PhyTypes[n])
 					{
 					case dot11_phy_type_ofdm:	// = 4,   // 11a
+						info.nGeneration = max(info.nGeneration, 2);
 						strcat_s(info.szProtos, "2");
 						break;
 					case dot11_phy_type_hrdsss:	// = 5,   // 11b
+						info.nGeneration = max(info.nGeneration, 1);
 						strcat_s(info.szProtos, "1");
 						break;
 					case dot11_phy_type_erp:	// = 6,   // 11g
+						info.nGeneration = max(info.nGeneration, 3);
 						strcat_s(info.szProtos, "3");
 						break;
 					case dot11_phy_type_ht:		// = 7,   // 11n
+						info.nGeneration = max(info.nGeneration, 4);
 						strcat_s(info.szProtos, "4");
 						break;
 					case dot11_phy_type_vht:	// = 8,   // 11ac
+						info.nGeneration = max(info.nGeneration, 5);
 						strcat_s(info.szProtos, "5");
 						break;
 					case dot11_phy_type_he:		// = 10,  // 11ax
+						info.nGeneration = max(info.nGeneration, 6);
 						strcat_s(info.szProtos, "6");
 						break;
 					default:
@@ -342,6 +348,9 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 					continue;
 
 				info.index = index;
+
+				info.dwScore = getScore(info);
+
 				m_vecAvailableWifi.push_back(info);
 				index++;
 			}
@@ -361,8 +370,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 		}
 
 		std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
-	
-		m_mtxVec.unlock();
 	}
 
 	if (pIfList)
@@ -446,32 +453,8 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				{
 					bIsConnected = TRUE;
 
-					for (WifiInfo& wifi : m_vecAvailableWifi)
+					if (info->bIsConnected)
 					{
-						if (wifi.bIsConnected)   //current ap is a hidden network
-						{
-							ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
-
-							DBG_TRACE("!!!find %hs already connected!!!", wifi.szSSID);
-
-							wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
-							wifi.ulLinkQuality = pBssEntry->uLinkQuality;
-							wifi.lRssi = pBssEntry->lRssi;
-
-							wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
-							wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
-
-							dwIndexOld = wifi.index;
-
-							bSkip = true;
-							break;
-						}
-					}
-
-					if (!bSkip)  //is not a hidden network
-					{
-						ASSERT(info->bIsConnected);
-
 						DBG_TRACE("!!!find %hs connected!!!", info->szSSID);
 
 						info->ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
@@ -480,6 +463,30 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 
 						info->ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
 						info->ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+					}
+					else
+					{
+						for (WifiInfo& wifi : m_vecAvailableWifi)
+						{
+							if (wifi.bIsConnected)   //current ap maybe a hidden network
+							{
+								ASSERT(pBssEntry->dot11Ssid.uSSIDLength == 0);
+
+								DBG_TRACE("!!!find %hs already connected!!!", wifi.szSSID);
+
+								wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
+								wifi.ulLinkQuality = pBssEntry->uLinkQuality;
+								wifi.lRssi = pBssEntry->lRssi;
+
+								wifi.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
+								wifi.ulRxRateMbps = pConnectInfo->wlanAssociationAttributes.ulRxRate / 1000;
+
+								dwIndexOld = wifi.index;
+
+								bSkip = true;
+								break;
+							}
+						}
 					}
 				}
 			}
@@ -550,6 +557,18 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 	}
 
 	return bSkip;
+}
+
+DWORD CWifiMgr::getScore(const WifiInfo& info)
+{
+	DWORD dwScore = 0;
+
+	dwScore += info.ulSignalStrength * 0.85;		//85%
+	dwScore += info.bSecurityEnabled ? 5 : 0;		//5%
+	dwScore += (info.ulFreqIndex == 2) ? 0 : 5;		//4%
+	dwScore += info.nGeneration;					//6%
+
+	return dwScore;
 }
 
 DWORD CWifiMgr::Rescan()

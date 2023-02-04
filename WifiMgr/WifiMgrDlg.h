@@ -15,7 +15,7 @@ public:
 	static void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
 	static void Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	static void Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity);
-	static void Dump3(BOOL bIsRecovery, int iStep);
+	static void Dump3(BOOL bIsRecovery, int iStepOrReason);
 	static void RefreshUI(CWifiMgrDlg* pThis);
 
 	static CWifiMgrDlg* m_pThis;
@@ -24,7 +24,7 @@ public:
 
 	void WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	void WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectivity);
-	void WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep);
+	void WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason);
 	void RefreshWifiList();
 
 	CString m_strSsidSelected;

@@ -117,7 +117,7 @@ static bool g_bWiFiRecovery = false;
 static bool g_bDoingRecovery = false;
 static DWORD g_nRecoveryCount = 0;
 
-int			g_iCloseReason = 4;			//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡   4 刚开机或刚初始化
+int			g_iCloseReason = 4;			//0 用户手动断开或切换网络   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡   4 刚开机或刚初始化
 WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
 
 VOID WR_CheckInternet(GUID guidIf);
@@ -361,13 +361,13 @@ void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnecti
 	g_mtxDump.unlock();
 }
 
-void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStep)
+void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
 {
 	SYSTEMTIME ct;
 	GetLocalTime(&ct);
 
 	g_mtxDump.lock();
-	m_pThis->WriteLog3(ct, bIsRecovery, iStep);
+	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
 	g_mtxDump.unlock();
 }
 
@@ -694,6 +694,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.InsertColumn(i++, L"连接质量", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"强度", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"评分", LVCFMT_CENTER, 100);
 
 	m_listLog.SetExtendedStyle(m_listLog.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	i = 0;
@@ -1125,6 +1126,8 @@ void CWifiMgrDlg::WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectiv
 		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_SUBNET)?_T("IPV6_SUBNET | "):_T("");
 		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_LOCALNETWORK)?_T("IPV6_LOCALNETWORK | "):_T("");
 		strReason += (newConnectivity & NLM_CONNECTIVITY_IPV6_INTERNET)?_T("IPV6_INTERNET | "):_T("");
+
+		strReason.Delete(strReason.GetLength() - 2, 2);
 	}
 
 	m_listLog.InsertItem(i, strTime);
@@ -1140,7 +1143,7 @@ void CWifiMgrDlg::WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectiv
 	}
 }
 
-void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep)
+void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason)
 {
 	int i = m_listLog.GetItemCount();
 
@@ -1165,7 +1168,7 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep)
 		//4		重连上次连接WiFi失败
 		//5		重连评分最好WiFi成功
 		//6		重连评分最好WiFi失败
-		switch (iStep)
+		switch (iStepOrReason)
 		{
 		case 0:		strReason = _T("开始执行恢复");		break;
 		case 1:		strReason = _T("已连接或正在连接，退出");		break;
@@ -1181,10 +1184,10 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep)
 	{
 		strEvent = _T("断开原因");
 
-		//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡  4刚开机或刚初始化
-		switch (iStep)
+		//0 用户手动断开或切换网络   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡  4刚开机或刚初始化
+		switch (iStepOrReason)
 		{
-		case 0:		strReason = _T("用户手动断开");		break;
+		case 0:		strReason = _T("用户手动断开或切换网络");		break;
 		case 1:		strReason = _T("WiFi自动断开");		break;
 		case 2:		strReason = _T("无线关闭或飞行模式打开");		break;
 		case 3:		strReason = _T("网卡禁用");		break;
@@ -1213,7 +1216,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		strAutoConn, strHasProfile, strSecurity, strProtoCount, strProtos, 
 		strChannels, strAuth, strCipher;
 
-	CString strQuality, strRssi, strFreq;
+	CString strQuality, strRssi, strFreq, strScore;
 
 	m_listWifi.DeleteAllItems();
 
@@ -1261,6 +1264,7 @@ void CWifiMgrDlg::RefreshWifiList()
 
 		strQuality.Format(_T("%d"), info.ulLinkQuality);
 		strRssi.Format(_T("%d dBm"), info.lRssi);
+		strScore.Format(_T("%d"), info.dwScore);
 
 		if (info.bIsConnected)
 		{
@@ -1287,6 +1291,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		m_listWifi.SetItemText(i, j++, strQuality);
 		m_listWifi.SetItemText(i, j++, strRssi);
 		m_listWifi.SetItemText(i, j++, strFreq);
+		m_listWifi.SetItemText(i, j++, strScore);
 
 		if (m_strSsidSelected == strSsid)
 		{

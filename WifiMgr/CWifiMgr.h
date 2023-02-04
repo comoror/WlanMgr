@@ -15,7 +15,6 @@ typedef struct _WifiInfo
 
 	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
 	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
-	CHAR	szProtos[32];
 	BOOL	bIsConnected;
 	BOOL	bAutoConnect;
 	BOOL	bHasProfile;
@@ -23,7 +22,10 @@ typedef struct _WifiInfo
 	BOOL	bSecurityEnabled;
 	ULONG	ulSignalStrength;
 
+	CHAR	szProtos[32];
+	ULONG	nGeneration;
 	ULONG	nProtos;
+
 	ULONG	nChannels;
 	ULONG	ulLinkQuality;
 	LONG	lRssi;
@@ -114,10 +116,11 @@ private:
 	BOOL	isConnected(DWORD dwIndexIf = 0);
 	bool	isProfileNameExists(std::wstring wstrProfile);
 
-	bool getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
-		PWLAN_AVAILABLE_NETWORK pNetwork,
-		PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
-		DWORD index,
-		PWifiInfo info);
+	bool	getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
+				PWLAN_AVAILABLE_NETWORK pNetwork,
+				PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
+				DWORD index,
+				PWifiInfo info);
+	DWORD	getScore(CONST WifiInfo& info);
 };
 
