@@ -90,14 +90,14 @@ public:
 	BOOL	GetRadioState();
 	SIZE_T	GetAvailableWifi();
 
-	BOOL	isConnected(DWORD dwIndexIf = 0);
 
 	VOID	SetRadioState(BOOL bState);
 	//VOID	SetLastConnected(DOT11_SSID ssid);
 
 	//VOID	DoRecovery();
 
-	bool	m_bHasAutoWifi;			//Wifi列表有自动连接的热点
+	bool	m_bHasAutoWifi;	
+	bool	m_bIsConnected;	
 	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
 
 	std::vector<WifiInfo> m_vecAvailableWifi;
@@ -110,7 +110,8 @@ private:
 	std::mutex	m_mtxVec;
 	std::vector<WifiProfile> m_vecProfiles;
 
-	bool isProfileNameExists(std::wstring wstrProfile);
+	BOOL	isConnected(DWORD dwIndexIf = 0);
+	bool	isProfileNameExists(std::wstring wstrProfile);
 
 	bool getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 		PWLAN_AVAILABLE_NETWORK pNetwork,

@@ -3,7 +3,7 @@
 #include <tchar.h>
 
 DWORD g_nLogLevel = 1;
-void CMyDbg::WriteLog(int level, LPCTSTR fmt, ...)
+void CMyDbg::WriteLog(DWORD level, LPCTSTR fmt, ...)
 {
     if (level < g_nLogLevel)
         return;

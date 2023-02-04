@@ -114,9 +114,14 @@ static const char* notifyInfoAuth[] = {
 
 CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 static bool g_bWiFiRecovery = false;
+static bool g_bDoingRecovery = false;
+static DWORD g_nRecoveryCount = 0;
 
-int			g_iCloseReason = 0;			//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡
+int			g_iCloseReason = 4;			//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡   4 刚开机或刚初始化
 WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
+
+VOID WR_CheckInternet();
+VOID WR_DoRecovery(int iReason);
 
 static CNetMon& InstanceOfNetworkMonitor()
 {
@@ -130,96 +135,6 @@ void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivi
 	t.detach();
 }
 
-//0		开始执行恢复   
-//1		已连接或正在连接，退出   
-//2		有自动连接WiFi，退出
-//3		重连上次连接WiFi成功
-//4		重连上次连接WiFi失败
-//5		重连评分最好WiFi成功
-//6		重连评分最好WiFi失败
-
-VOID DoRecovery()
-{
-	if (!g_iCloseReason)
-	{
-		DBG_INFO("wifi is disconnected by user, no need to manual connect");
-		return;
-	}
-
-	std::thread([] {
-		CWifiMgrDlg::Dump3(TRUE, 0);
-		}).detach();
-
-	//0、如果正在连接或者已经连接，不再尝试连接
-	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
-	{
-		DBG_INFO("wifi is connecting or connected, quit recovery");
-		std::thread([] {
-			CWifiMgrDlg::Dump3(TRUE, 1);
-			}).detach();
-		return;
-	}
-
-	//1、是否有自动连接的WiFi，如果有，由系统连接
-	if (CWifiMgr::getInstance().m_bHasAutoWifi)
-	{
-		DBG_INFO("has auto connect wifi, quit recovery");
-		std::thread([] {
-			CWifiMgrDlg::Dump3(TRUE, 2);
-			}).detach();
-		return;
-	}
-
-	//2、如果没有自动连接的，首先尝试连接上一次的WiFi
-
-	if (g_iCloseReason != 1)
-	{
-		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
-		for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
-		{
-			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
-			{
-				DBG_INFO("find last connect WiFi: %d", info.index);
-				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-				{
-					std::thread([] {
-						CWifiMgrDlg::Dump3(TRUE, 3);
-						}).detach();
-					DBG_INFO("=====重连上次热点成功====");
-					return;
-				}
-				else
-				{
-					DBG_INFO("=====重连上次热点失败====");
-					std::thread([] {
-						CWifiMgrDlg::Dump3(TRUE, 4);
-						}).detach();
-				}
-				break;
-			}
-		}
-	}
-
-	//3、如果连接上一次WiFi失败，尝试连接信号最好的WiFi
-	for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
-	{
-		if (info.bHasProfile)
-		{
-			if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-			{
-				std::thread([] {
-					CWifiMgrDlg::Dump3(TRUE, 5);
-					}).detach();
-				DBG_INFO("=====重连成功====");
-				return;
-			}
-		}
-	}
-	std::thread([] {
-		CWifiMgrDlg::Dump3(TRUE, 6);
-		}).detach();
-	DBG_INFO("=====重连失败====");
-}
 
 void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
@@ -290,9 +205,7 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 			g_wifiStatus = WIFI_STATUS::disconnected;
 
-			std::thread([] {
-				CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);
-				}).detach();
+			std::thread([] {	CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);	}).detach();
 		}
 		break;
 		case wlan_notification_acm_connection_start:
@@ -307,6 +220,17 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			if (pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
 			{
 				//CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
+				if (g_bDoingRecovery)
+				{
+					//recovery count increase
+					g_nRecoveryCount++;
+					CString str;
+					str.Format(_T("%d"), g_nRecoveryCount);
+					pThis->GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
+
+					//check internet
+					std::thread([] {	WR_CheckInternet();	}).detach();
+				}
 
 				g_wifiStatus = WIFI_STATUS::connected;
 			}
@@ -314,6 +238,8 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			{
 				g_wifiStatus = WIFI_STATUS::connected_fail;
 			}
+
+			g_bDoingRecovery = false;
 
 			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 			t.detach();
@@ -336,21 +262,17 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			if (g_bWiFiRecovery)
 			{
 				//scan immediately
-				std::thread([] {
-					CWifiMgr::getInstance().Rescan();
-					}).detach();
+				std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
 			}
 		}
 		break;
 
 		case wlan_notification_acm_interface_removal:
 		{
-			if (CWifiMgr::getInstance().isConnected())
+			if (CWifiMgr::getInstance().m_bIsConnected)
 			{
 				g_iCloseReason = 3;
-				std::thread([] {
-					CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);
-					}).detach();
+				std::thread([] {	CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);	}).detach();
 			}
 
 			CWifiMgr::getInstance().SetRadioState(FALSE);
@@ -443,6 +365,90 @@ void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStep)
 	g_mtxDump.unlock();
 }
 
+VOID WR_CheckInternet()
+{
+
+}
+
+//0		开始执行恢复   
+//1		已连接或正在连接，退出   
+//2		有自动连接WiFi，退出
+//3		重连上次连接WiFi成功
+//4		重连上次连接WiFi失败
+//5		重连评分最好WiFi成功
+//6		重连评分最好WiFi失败
+
+VOID WR_DoRecovery(int iReason)
+{
+	if (!iReason)
+	{
+		DBG_INFO("wifi is disconnected by user, no need to manual connect");
+		return;
+	}
+
+	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 0);	}).detach();
+
+	g_bDoingRecovery = true;
+
+	//0、如果正在连接或者已经连接，不再尝试连接
+	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
+	{
+		DBG_INFO("wifi is connecting or connected, quit recovery");
+		std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 1);	}).detach();
+	}
+
+	//1、是否有自动连接的WiFi，如果有，由系统连接
+	if (CWifiMgr::getInstance().m_bHasAutoWifi)
+	{
+		DBG_INFO("has auto connect wifi, quit recovery");
+		std::thread([] {
+			CWifiMgrDlg::Dump3(TRUE, 2);
+			}).detach();
+			return;
+	}
+
+	//2、如果没有自动连接的，首先尝试连接上一次的WiFi
+
+	if (iReason != 1)
+	{
+		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
+		for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+		{
+			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
+			{
+				DBG_INFO("find last connect WiFi: %d", info.index);
+				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+				{
+					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 3);	}).detach();
+					DBG_INFO("=====重连上次热点成功====");
+					return;
+				}
+				else
+				{
+					DBG_INFO("=====重连上次热点失败====");
+					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 4);	}).detach();
+				}
+				break;
+			}
+		}
+	}
+
+	//3、如果连接上一次WiFi失败，尝试连接信号最好的WiFi
+	for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+	{
+		if (info.bHasProfile)
+		{
+			if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+			{
+				std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
+				DBG_INFO("=====重连成功====");
+				return;
+			}
+		}
+	}
+	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 6);	}).detach();
+	DBG_INFO("=====重连失败====");
+}
 
 void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
 {
@@ -450,15 +456,15 @@ void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
 
 	if (g_bWiFiRecovery)
 	{
-		//0、如果正在连接或者已经连接，不再尝试连接
-		if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
+		//已连接，就不执行恢复
+		if (CWifiMgr::getInstance().m_bIsConnected)
 		{
-			DBG_INFO("wifi is connecting or connected, no need to manual connect");
+			DBG_INFO("wifi is connected, no need to manual connect");
 		}
 		else
 		{
 			std::thread([] {
-				DoRecovery();
+				WR_DoRecovery(g_iCloseReason);
 				}).detach();
 		}
 	}
@@ -797,7 +803,7 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 void CWifiMgrDlg::OnBnClickedButtonDisconnect()
 {
 	// TODO: 在此添加控件通知处理程序代码
-	if (CWifiMgr::getInstance().isConnected(0))
+	if (CWifiMgr::getInstance().m_bIsConnected)
 	{
 		if (CWifiMgr::getInstance().DisConnect(0))
 		{
@@ -1097,13 +1103,14 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStep)
 	{
 		strEvent = _T("断开原因");
 
-		//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡
+		//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡  4刚开机或刚初始化
 		switch (iStep)
 		{
 		case 0:		strReason = _T("用户手动断开");		break;
 		case 1:		strReason = _T("WiFi自动断开");		break;
 		case 2:		strReason = _T("无线关闭或飞行模式打开");		break;
 		case 3:		strReason = _T("网卡禁用");		break;
+		case 4:		strReason = _T("刚开机或刚初始化");		break;
 		default:	strEvent = _T("未知操作");		break;
 		}
 	}

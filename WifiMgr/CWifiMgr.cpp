@@ -8,9 +8,11 @@
 #pragma comment(lib, "Wlanapi.lib")
 
 CWifiMgr::CWifiMgr():
-	m_bRadioState(TRUE)
+	m_bRadioState(TRUE),
+	m_bHasAutoWifi(FALSE),
+	m_bIsConnected(FALSE)
 {
-	DBG_INFO("CWifiMgr");
+	DBG_TRACE("CWifiMgr");
 
 	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
 
@@ -26,11 +28,13 @@ CWifiMgr::CWifiMgr():
 	{
 		DBG_INFO("WlanOpenHandle() ok.");
 	}
+
+	Rescan();   //init wifi list
 }
 
 CWifiMgr::~CWifiMgr()
 {
-	DBG_INFO("~CWifiMgr");
+	DBG_TRACE("~CWifiMgr");
 
 	m_vecAvailableWifi.clear();
 	m_vecProfiles.clear();
@@ -115,6 +119,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 		m_mtxVec.lock();
 
 		m_bHasAutoWifi = FALSE;
+		m_bIsConnected = FALSE;
 
 		m_vecAvailableWifi.clear();
 		m_vecProfiles.clear();
@@ -151,6 +156,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 			// to get current connection attributes
 			if (pIfInfo->isState == wlan_interface_state_connected)
 			{
+				m_bIsConnected = TRUE;
 				dwResult = WlanQueryInterface(m_wlanHandle,
 					&pIfInfo->InterfaceGuid,
 					wlan_intf_opcode_current_connection,

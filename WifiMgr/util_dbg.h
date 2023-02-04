@@ -10,6 +10,6 @@
 
 namespace CMyDbg
 {
-	void WriteLog(int level, LPCTSTR format, ...);
+	void WriteLog(DWORD level, LPCTSTR format, ...);
 };
 
