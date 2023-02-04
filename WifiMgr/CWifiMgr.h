@@ -90,7 +90,6 @@ public:
 	BOOL	GetRadioState();
 	SIZE_T	GetAvailableWifi();
 
-
 	VOID	SetRadioState(BOOL bState);
 	//VOID	SetLastConnected(DOT11_SSID ssid);
 
@@ -98,6 +97,8 @@ public:
 
 	bool	m_bHasAutoWifi;	
 	bool	m_bIsConnected;	
+
+	GUID	m_guidCurrentInf;
 	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
 
 	std::vector<WifiInfo> m_vecAvailableWifi;

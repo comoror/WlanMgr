@@ -10,7 +10,8 @@
 CWifiMgr::CWifiMgr():
 	m_bRadioState(TRUE),
 	m_bHasAutoWifi(FALSE),
-	m_bIsConnected(FALSE)
+	m_bIsConnected(FALSE),
+	m_guidCurrentInf(GUID_NULL)
 {
 	DBG_TRACE("CWifiMgr");
 
@@ -120,6 +121,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 		m_bHasAutoWifi = FALSE;
 		m_bIsConnected = FALSE;
+		m_guidCurrentInf = GUID_NULL;
 
 		m_vecAvailableWifi.clear();
 		m_vecProfiles.clear();
@@ -133,6 +135,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 			DBG_TRACE("Interface: %d", i);
 			DBG_TRACE("Interface: %hs", util_string::guid_to_string(pIfInfo->InterfaceGuid).c_str());
+			m_guidCurrentInf = pIfInfo->InterfaceGuid;
 
 			PWLAN_AVAILABLE_NETWORK_LIST pNetworkList = NULL;
 			dwResult = WlanGetAvailableNetworkList(m_wlanHandle,

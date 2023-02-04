@@ -120,7 +120,7 @@ static DWORD g_nRecoveryCount = 0;
 int			g_iCloseReason = 4;			//0 用户手动断开   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡   4 刚开机或刚初始化
 WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
 
-VOID WR_CheckInternet();
+VOID WR_CheckInternet(GUID guidIf);
 VOID WR_DoRecovery(int iReason);
 
 static CNetMon& InstanceOfNetworkMonitor()
@@ -217,8 +217,17 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		{
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 			
-			if (pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
+			if (pConnData && pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
 			{
+				//check internet
+				GUID guidIf = data->InterfaceGuid;
+				std::thread([guidIf]() {	
+					if (guidIf == CWifiMgr::getInstance().m_guidCurrentInf)
+					{
+						WR_CheckInternet(guidIf);
+					}
+				}).detach();
+
 				//CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
 				if (g_bDoingRecovery)
 				{
@@ -227,9 +236,6 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					CString str;
 					str.Format(_T("%d"), g_nRecoveryCount);
 					pThis->GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
-
-					//check internet
-					std::thread([] {	WR_CheckInternet();	}).detach();
 				}
 
 				g_wifiStatus = WIFI_STATUS::connected;
@@ -307,7 +313,7 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		if (NotificationCode == wlan_notification_msm_radio_state_change)
 		{
 			PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)data->pData;
-			if ((pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
+			if (pRadioState && (pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
 				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
 			{
 				CWifiMgr::getInstance().SetRadioState(TRUE);
@@ -365,9 +371,93 @@ void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStep)
 	g_mtxDump.unlock();
 }
 
-VOID WR_CheckInternet()
+DWORD WR_GetConnectivity(GUID guidIf)
 {
+	HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+	if (FAILED(hr))
+	{
+		DBG_ERROR("CoInitializeEx fail: 0x%08x", hr);
+		return 0;
+	}
+	CComPtr<INetworkListManager> _pNLM = NULL;
+	CComPtr<IEnumNetworkConnections> _pNetworkConns = NULL;
+	NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY::NLM_CONNECTIVITY_DISCONNECTED;
 
+	do
+	{
+		hr = CoCreateInstance(CLSID_NetworkListManager, NULL, CLSCTX_ALL, IID_INetworkListManager, (LPVOID*)&_pNLM);
+		if (FAILED(hr))
+		{
+			DBG_ERROR("CoCreateInstance fail: 0x%08x", hr);
+			break;
+		}
+
+		hr = _pNLM->GetNetworkConnections(&_pNetworkConns);
+		if (FAILED(hr))
+		{
+			break;
+		}
+
+		ULONG count = 0;
+		while (1)
+		{
+			CComPtr<INetworkConnection> _pNetworkConn = NULL;
+			hr = _pNetworkConns->Next(1, &_pNetworkConn, &count);
+			if (hr != S_OK)
+			{
+				break;
+			}
+
+			GUID infGUID;
+			hr = _pNetworkConn->GetAdapterId(&infGUID);
+			if (hr == S_OK && infGUID == guidIf)
+			{
+				hr = _pNetworkConn->GetConnectivity(&connectivity);
+				if (hr == S_OK)
+				{
+					DBG_INFO("Connectivity: %d\n", connectivity);
+				}
+			}
+		}
+
+	} while (FALSE);
+
+	if (_pNetworkConns)
+	{
+		_pNetworkConns.Release();
+		_pNetworkConns = NULL;
+	}
+
+	if (_pNLM)
+	{
+		_pNLM.Release();
+		_pNLM = NULL;
+	}
+
+	CoUninitialize();		//COM清理，必须
+
+	return connectivity;
+}
+
+VOID WR_CheckInternet(GUID guidIf)
+{
+	DWORD count = 0;
+	do
+	{
+		NLM_CONNECTIVITY connectivity = (NLM_CONNECTIVITY)WR_GetConnectivity(guidIf);
+
+		if ((connectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
+			(connectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
+		{
+			DBG_INFO("interface guid %hs has internet", util_string::guid_to_string(guidIf).c_str());
+		}
+		else
+		{
+			DBG_INFO("interface guid %hs has no internet", util_string::guid_to_string(guidIf).c_str());
+		}
+		Sleep(1000);
+
+	} while (count++ < 6);
 }
 
 //0		开始执行恢复   
@@ -995,18 +1085,6 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 	}
 }
 
-std::string guid_to_string(GUID guid) {
-	std::string result;
-	char buff[40] = { 0 }; // Maximum hyphenated GUID length with braces is 38 + null terminator
-	sprintf_s(buff, sizeof(buff),
-		"{%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX}",
-		guid.Data1, guid.Data2, guid.Data3,
-		guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3],
-		guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
-	result = buff;
-	return result;
-}
-
 void CWifiMgrDlg::WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectivity)
 {
 	int i = m_listLog.GetItemCount();
@@ -1021,7 +1099,7 @@ void CWifiMgrDlg::WriteLog2(SYSTEMTIME ct, GUID connectionId, DWORD newConnectiv
 	strTime.Format(_T("%02d:%02d:%02d.%03d"), ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
 	strSource = _T("网络连接状态变化");
-	strEvent.Format(_T("%hs"), guid_to_string(connectionId).c_str());
+	strEvent.Format(_T("%hs"), util_string::guid_to_string(connectionId).c_str());
 	strCode.Format(_T("0x%04X"), newConnectivity);
 
 	//DISCONNECTED = 0,
