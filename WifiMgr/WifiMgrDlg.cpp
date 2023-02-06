@@ -144,9 +144,10 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		return;
 	}
 
-	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
 	DWORD NotificationSource = data->NotificationSource;
 	DWORD NotificationCode = data->NotificationCode;
+
+	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
 	PVOID pData = NULL;
 	if ((data->pData != NULL) && (data->dwDataSize > 0))
 	{
@@ -156,7 +157,6 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			memcpy(pData, data->pData, data->dwDataSize);
 		}
 	}
-
 	std::thread t(&CWifiMgrDlg::Dump, pThis, NotificationSource, NotificationCode, pData);
 	t.detach();
 
@@ -353,6 +353,14 @@ void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD Notif
 
 void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
 {
+	std::thread([=] {
+		if (connectionId == CWifiMgr::getInstance().m_guidCurrentConn)
+		{
+			CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
+			CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
+		}
+	}).detach();
+
 	SYSTEMTIME ct;
 	GetLocalTime(&ct);
 
@@ -369,6 +377,74 @@ void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
 	g_mtxDump.lock();
 	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
 	g_mtxDump.unlock();
+}
+
+GUID WR_GetConnectionGUID(GUID guidIf)
+{
+	HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+	if (FAILED(hr))
+	{
+		DBG_ERROR("CoInitializeEx fail: 0x%08x", hr);
+		return GUID_NULL;
+	}
+	CComPtr<INetworkListManager> _pNLM = NULL;
+	CComPtr<IEnumNetworkConnections> _pNetworkConns = NULL;
+	GUID guidConn = GUID_NULL;
+
+	do
+	{
+		hr = CoCreateInstance(CLSID_NetworkListManager, NULL, CLSCTX_ALL, IID_INetworkListManager, (LPVOID*)&_pNLM);
+		if (FAILED(hr))
+		{
+			DBG_ERROR("CoCreateInstance fail: 0x%08x", hr);
+			break;
+		}
+
+		hr = _pNLM->GetNetworkConnections(&_pNetworkConns);
+		if (FAILED(hr))
+		{
+			break;
+		}
+
+		ULONG count = 0;
+		while (1)
+		{
+			CComPtr<INetworkConnection> _pNetworkConn = NULL;
+			hr = _pNetworkConns->Next(1, &_pNetworkConn, &count);
+			if (hr != S_OK)
+			{
+				break;
+			}
+
+			GUID infGUID;
+			hr = _pNetworkConn->GetAdapterId(&infGUID);
+			if (hr == S_OK && infGUID == guidIf)
+			{
+				hr = _pNetworkConn->GetConnectionId(&guidConn);
+				if (hr == S_OK)
+				{
+					DBG_INFO("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
+				}
+			}
+		}
+
+	} while (FALSE);
+
+	if (_pNetworkConns)
+	{
+		_pNetworkConns.Release();
+		_pNetworkConns = NULL;
+	}
+
+	if (_pNLM)
+	{
+		_pNLM.Release();
+		_pNLM = NULL;
+	}
+
+	CoUninitialize();		//COM清理，必须
+
+	return guidConn;
 }
 
 DWORD WR_GetConnectivity(GUID guidIf)
@@ -415,7 +491,7 @@ DWORD WR_GetConnectivity(GUID guidIf)
 				hr = _pNetworkConn->GetConnectivity(&connectivity);
 				if (hr == S_OK)
 				{
-					DBG_INFO("Connectivity: %d\n", connectivity);
+					DBG_INFO("Connectivity: %d", connectivity);
 				}
 			}
 		}
@@ -639,6 +715,7 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_COMMAND(ID_LOG_CLEAR, &CWifiMgrDlg::OnLogClear)
 	ON_COMMAND(ID_LOG_SAVE, &CWifiMgrDlg::OnLogSave)
 	ON_COMMAND(ID_ACCELERATOR32778, &CWifiMgrDlg::OnAcceleratorCtrlX)
+	ON_WM_TIMER()
 END_MESSAGE_MAP()
 
 
@@ -712,6 +789,8 @@ BOOL CWifiMgrDlg::OnInitDialog()
 
 	m_pDlgChannel = new CChannelDlg();
 	m_pDlgChannel->Create(IDD_DIALOG_CHANNEL, this);
+
+	SetTimer(1, 1000, NULL);
 
 	return TRUE;  // 除非将焦点设置到控件，否则返回 TRUE
 }
@@ -1592,4 +1671,21 @@ BOOL CWifiMgrDlg::PreTranslateMessage(MSG* pMsg)
 	}
 
 	return CDialogEx::PreTranslateMessage(pMsg);
+}
+
+void CWifiMgrDlg::CheckWlanAPI()
+{
+	if (CWifiMgr::getInstance().CheckWlan())
+	{
+		CWifiMgr::getInstance().Reset();
+		CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+	}
+}
+
+void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	CheckWlanAPI();
+
+	CDialogEx::OnTimer(nIDEvent);
 }

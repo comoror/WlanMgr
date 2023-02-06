@@ -2,7 +2,6 @@
 #include "CNetMon.h"
 
 #define NETDETECTOR_STOP            WM_USER+1
-#define NETDETECTOR_COM_SETTLE_MS   1000
 
 HRESULT NetworkDetector::QueryInterface(REFIID riid, void** ppv) noexcept
 {

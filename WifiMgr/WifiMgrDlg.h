@@ -27,6 +27,8 @@ public:
 	void WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason);
 	void RefreshWifiList();
 
+	void CheckWlanAPI();
+
 	CString m_strSsidSelected;
 
 // 对话框数据
@@ -75,4 +77,5 @@ public:
 	afx_msg void OnLogSave();
 	afx_msg void OnAcceleratorCtrlX();
 	virtual BOOL PreTranslateMessage(MSG* pMsg);
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
 };

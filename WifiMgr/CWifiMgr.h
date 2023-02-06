@@ -82,6 +82,8 @@ private:
 public:
 	DWORD	RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool bRegister, PVOID pContext);
 
+	DWORD	CheckWlan();
+	DWORD	Reset();
 	DWORD	Rescan();
 	DWORD	Connect(WifiInfo info, CONST WCHAR* pProfileName);
 	DWORD	Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = FALSE);
@@ -101,6 +103,8 @@ public:
 	bool	m_bIsConnected;	
 
 	GUID	m_guidCurrentInf;
+	GUID	m_guidCurrentConn;
+	DWORD	m_dwConnectivity;
 	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
 
 	std::vector<WifiInfo> m_vecAvailableWifi;

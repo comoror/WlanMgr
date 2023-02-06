@@ -7,11 +7,15 @@
 
 #pragma comment(lib, "Wlanapi.lib")
 
+extern GUID WR_GetConnectionGUID(GUID guidIf);
+
 CWifiMgr::CWifiMgr():
 	m_bRadioState(TRUE),
 	m_bHasAutoWifi(FALSE),
 	m_bIsConnected(FALSE),
-	m_guidCurrentInf(GUID_NULL)
+	m_guidCurrentInf(GUID_NULL),
+	m_guidCurrentConn(GUID_NULL),
+	m_dwConnectivity(0)
 {
 	DBG_TRACE("CWifiMgr");
 
@@ -45,6 +49,65 @@ CWifiMgr::~CWifiMgr()
 		WlanCloseHandle(m_wlanHandle, NULL);
 		m_wlanHandle = NULL;
 	}
+}
+
+DWORD CWifiMgr::CheckWlan()
+{
+	DWORD dwResult = 0;
+	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
+
+	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
+	if (dwResult != ERROR_SUCCESS)
+	{
+		DBG_ERROR("WlanEnumInterfaces() fail: %d", dwResult);
+	}
+
+	if (pIfList)
+	{
+		DBG_TRACE("Wlan Device count: %d", pIfList->dwNumberOfItems);
+		WlanFreeMemory(pIfList);
+		pIfList = NULL;
+	}
+
+	return dwResult;
+}
+
+DWORD CWifiMgr::Reset()
+{
+	DBG_TRACE("Reset");
+
+	m_bRadioState = TRUE;
+	m_bHasAutoWifi = FALSE;
+	//m_bIsConnected = FALSE;
+	//m_guidCurrentInf = GUID_NULL;
+
+	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
+
+	m_vecAvailableWifi.clear();
+	m_vecProfiles.clear();
+
+	if (m_wlanHandle != NULL)
+	{
+		WlanCloseHandle(m_wlanHandle, NULL);
+		m_wlanHandle = NULL;
+	}
+
+	DWORD dwRes = 0;
+	DWORD dwClientVersion = 2;   //2£ºClient version for Windows Vista and Windows Server 2008
+	DWORD dwCurVersion = 0;
+	if ((dwRes = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
+	{
+		DBG_ERROR("WlanOpenHandle() fail: %d", dwRes);
+		m_wlanHandle = NULL;
+	}
+	else
+	{
+		DBG_INFO("WlanOpenHandle() ok.");
+	}
+
+	Rescan();   //init wifi list
+
+	return dwRes;
 }
 
 DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool isRegister, PVOID pContext)
@@ -136,6 +199,11 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 			DBG_TRACE("Interface: %d", i);
 			DBG_TRACE("Interface: %hs", util_string::guid_to_string(pIfInfo->InterfaceGuid).c_str());
 			m_guidCurrentInf = pIfInfo->InterfaceGuid;
+
+			if (m_guidCurrentConn == GUID_NULL)
+			{
+				m_guidCurrentConn = WR_GetConnectionGUID(m_guidCurrentInf);
+			}
 
 			PWLAN_AVAILABLE_NETWORK_LIST pNetworkList = NULL;
 			dwResult = WlanGetAvailableNetworkList(m_wlanHandle,
@@ -575,7 +643,7 @@ DWORD CWifiMgr::Rescan()
 {
 	if (m_wlanHandle == NULL)
 	{
-		DBG_INFO("Invalid Wlan Hanle.");
+		DBG_ERROR("Invalid Wlan Hanle.");
 		return -1;
 	}
 
@@ -586,6 +654,7 @@ DWORD CWifiMgr::Rescan()
 	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
 	if (dwResult != ERROR_SUCCESS)
 	{
+		DBG_ERROR("WlanEnumInterfaces() fail: %d.", dwResult);
 		return dwResult;
 	}
 
