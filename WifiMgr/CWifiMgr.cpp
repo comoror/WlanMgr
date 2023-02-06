@@ -7,7 +7,7 @@
 
 #pragma comment(lib, "Wlanapi.lib")
 
-extern GUID WR_GetConnectionGUID(GUID guidIf);
+extern ConnInfo WR_GetConnInfo(GUID guidIf);
 
 CWifiMgr::CWifiMgr():
 	m_bRadioState(TRUE),
@@ -80,6 +80,8 @@ DWORD CWifiMgr::Reset()
 	m_bHasAutoWifi = FALSE;
 	//m_bIsConnected = FALSE;
 	//m_guidCurrentInf = GUID_NULL;
+	m_guidCurrentConn = GUID_NULL;
+	m_dwConnectivity = 0;
 
 	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
 
@@ -200,11 +202,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 			DBG_TRACE("Interface: %hs", util_string::guid_to_string(pIfInfo->InterfaceGuid).c_str());
 			m_guidCurrentInf = pIfInfo->InterfaceGuid;
 
-			if (m_guidCurrentConn == GUID_NULL)
-			{
-				m_guidCurrentConn = WR_GetConnectionGUID(m_guidCurrentInf);
-			}
-
 			PWLAN_AVAILABLE_NETWORK_LIST pNetworkList = NULL;
 			dwResult = WlanGetAvailableNetworkList(m_wlanHandle,
 				&pIfInfo->InterfaceGuid,
@@ -228,6 +225,13 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 			if (pIfInfo->isState == wlan_interface_state_connected)
 			{
 				m_bIsConnected = TRUE;
+				if (m_guidCurrentConn == GUID_NULL)
+				{
+					ConnInfo info = WR_GetConnInfo(pIfInfo->InterfaceGuid);
+					m_dwConnectivity = info.dwConnectivity;
+					m_guidCurrentConn = info.guidConn;
+				}
+
 				dwResult = WlanQueryInterface(m_wlanHandle,
 					&pIfInfo->InterfaceGuid,
 					wlan_intf_opcode_current_connection,
@@ -447,6 +451,22 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	}
 
 	return m_vecAvailableWifi.size();
+}
+
+VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
+{
+	for (WifiInfo& wifi : m_vecAvailableWifi)
+	{
+		if (wifi.bIsConnected)
+		{
+			wifi.ulSignalStrength = ulNewQuality;
+
+			wifi.dwScore = getScore(wifi);
+			break;
+		}
+	}
+
+	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 }
 
 bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
@@ -729,7 +749,7 @@ DWORD CWifiMgr::Connect(WifiInfo info, const WCHAR* pProfileName)
 	}
 	else
 	{
-		DBG_INFO("WlanConnect() ok: %hs", info.szSSID);
+		DBG_INFO("WlanConnect() ok: %ws", util_string::utf8string2wstring(info.szSSID).c_str());
 	}
 
 	return dwRes;

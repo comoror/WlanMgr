@@ -219,15 +219,6 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			
 			if (pConnData && pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
 			{
-				//check internet
-				GUID guidIf = data->InterfaceGuid;
-				std::thread([guidIf]() {	
-					if (guidIf == CWifiMgr::getInstance().m_guidCurrentInf)
-					{
-						WR_CheckInternet(guidIf);
-					}
-				}).detach();
-
 				//CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
 				if (g_bDoingRecovery)
 				{
@@ -246,6 +237,12 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			}
 
 			g_bDoingRecovery = false;
+
+			//check internet
+			GUID guidIf = data->InterfaceGuid;
+			std::thread([guidIf]() {
+				WR_CheckInternet(guidIf);
+				}).detach();
 
 			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 			t.detach();
@@ -447,18 +444,21 @@ GUID WR_GetConnectionGUID(GUID guidIf)
 	return guidConn;
 }
 
-DWORD WR_GetConnectivity(GUID guidIf)
+ConnInfo WR_GetConnInfo(GUID guidIf)
 {
+	ConnInfo info = { 0 };
+	info.guidInf = guidIf;
+
 	HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
 	if (FAILED(hr))
 	{
 		DBG_ERROR("CoInitializeEx fail: 0x%08x", hr);
-		return 0;
+		return info;
 	}
 	CComPtr<INetworkListManager> _pNLM = NULL;
 	CComPtr<IEnumNetworkConnections> _pNetworkConns = NULL;
 	NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY::NLM_CONNECTIVITY_DISCONNECTED;
-
+	GUID	guidConn = GUID_NULL;
 	do
 	{
 		hr = CoCreateInstance(CLSID_NetworkListManager, NULL, CLSCTX_ALL, IID_INetworkListManager, (LPVOID*)&_pNLM);
@@ -493,6 +493,12 @@ DWORD WR_GetConnectivity(GUID guidIf)
 				{
 					DBG_INFO("Connectivity: %d", connectivity);
 				}
+
+				hr = _pNetworkConn->GetConnectionId(&guidConn);
+				if (hr == S_OK)
+				{
+					DBG_INFO("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
+				}
 			}
 		}
 
@@ -512,28 +518,37 @@ DWORD WR_GetConnectivity(GUID guidIf)
 
 	CoUninitialize();		//COM清理，必须
 
-	return connectivity;
+	info.dwConnectivity = connectivity;
+	info.guidConn = guidConn;
+
+	return info;
 }
 
 VOID WR_CheckInternet(GUID guidIf)
 {
 	DWORD count = 0;
-	do
+	if (guidIf == CWifiMgr::getInstance().m_guidCurrentInf)
 	{
-		NLM_CONNECTIVITY connectivity = (NLM_CONNECTIVITY)WR_GetConnectivity(guidIf);
-
-		if ((connectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
-			(connectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
+		do
 		{
-			DBG_INFO("interface guid %hs has internet", util_string::guid_to_string(guidIf).c_str());
-		}
-		else
-		{
-			DBG_INFO("interface guid %hs has no internet", util_string::guid_to_string(guidIf).c_str());
-		}
-		Sleep(1000);
+			ConnInfo info = WR_GetConnInfo(guidIf);
+			CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
+			CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
 
-	} while (count++ < 6);
+			if ((CWifiMgr::getInstance().m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
+				(CWifiMgr::getInstance().m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
+			{
+				DBG_INFO("interface guid %hs has internet", util_string::guid_to_string(guidIf).c_str());
+			}
+			else
+			{
+				DBG_INFO("interface guid %hs has no internet", util_string::guid_to_string(guidIf).c_str());
+			}
+			Sleep(1000);
+
+		} while (count++ < 6);
+
+	}
 }
 
 //0		开始执行恢复   
@@ -679,7 +694,8 @@ CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent),
 	m_pDlgChannel(NULL),
 	m_bRecovery(FALSE),
-	m_bCheckAutoScroll(TRUE)
+	m_bCheckAutoScroll(TRUE),
+	m_bRefreshBySig(TRUE)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_hAccel = ::LoadAccelerators(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_ACCELERATOR1));
@@ -716,6 +732,7 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_COMMAND(ID_LOG_SAVE, &CWifiMgrDlg::OnLogSave)
 	ON_COMMAND(ID_ACCELERATOR32778, &CWifiMgrDlg::OnAcceleratorCtrlX)
 	ON_WM_TIMER()
+	ON_COMMAND(ID_LOG_BY_SIG, &CWifiMgrDlg::OnLogRefreshBySig)
 END_MESSAGE_MAP()
 
 
@@ -767,7 +784,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.InsertColumn(i++, L"协议数", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"协议支持", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"信道数", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"信号", LVCFMT_CENTER, 100);
+	m_listWifi.InsertColumn(i++, L"信号质量", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"连接质量", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"强度", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"频段", LVCFMT_CENTER, 100);
@@ -1135,6 +1152,11 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 			{
 				ULONG newQuality = *(ULONG*)(pData);
 				strReason.Format(_T("new quality: %d"), newQuality);
+
+				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+
+				if(m_bRefreshBySig)
+					RefreshWifiList();
 			}
 			else if (ncode == wlan_notification_msm_radio_state_change)
 			{
@@ -1627,6 +1649,21 @@ void CWifiMgrDlg::OnLogSave()
 	MessageBox(_T("保存成功！") + fileName);
 }
 
+void CWifiMgrDlg::OnLogRefreshBySig()
+{
+	// TODO: 在此添加命令处理程序代码
+	m_bRefreshBySig = !m_bRefreshBySig;
+
+	if (m_bRefreshBySig)
+	{
+		m_popMenu->CheckMenuItem(ID_LOG_BY_SIG, MF_BYCOMMAND | MF_CHECKED);
+	}
+	else
+	{
+		m_popMenu->CheckMenuItem(ID_LOG_BY_SIG, MF_BYCOMMAND | MF_UNCHECKED);
+	}
+}
+
 void CWifiMgrDlg::OnAcceleratorCtrlX()
 {
 	// TODO: 在此添加命令处理程序代码
@@ -1686,6 +1723,35 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
+
+	GetDlgItem(IDC_STATIC_CONN_GUID)->
+		SetWindowText(util_string::string2wstring(
+			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentConn), std::locale("").name()).c_str());
+	GetDlgItem(IDC_STATIC_ADAPTER_GUID)->
+		SetWindowText(util_string::string2wstring(
+			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf), std::locale("").name()).c_str());
+
+	CString str;
+	DWORD newConnectivity = CWifiMgr::getInstance().m_dwConnectivity;
+	if (newConnectivity == 0)
+	{
+		str += _T("DISCONNECTED");
+	}
+	else
+	{
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV4_NOTRAFFIC) ? _T("IPV4_NOTRAFFIC | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV6_NOTRAFFIC) ? _T("IPV6_NOTRAFFIC | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV4_SUBNET) ? _T("IPV4_SUBNET | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV4_LOCALNETWORK) ? _T("IPV4_LOCALNETWORK | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV4_INTERNET) ? _T("IPV4_INTERNET | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV6_SUBNET) ? _T("IPV6_SUBNET | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV6_LOCALNETWORK) ? _T("IPV6_LOCALNETWORK | ") : _T("");
+		str += (newConnectivity & NLM_CONNECTIVITY_IPV6_INTERNET) ? _T("IPV6_INTERNET | ") : _T("");
+
+		str.Delete(str.GetLength() - 2, 2);
+	}
+
+	GetDlgItem(IDC_STATIC_CONNECTIVITY)->SetWindowText(str);
 
 	CDialogEx::OnTimer(nIDEvent);
 }

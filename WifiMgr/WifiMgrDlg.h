@@ -48,6 +48,7 @@ protected:
 	CMenu*	m_popMenu;
 
 	BOOL	m_bCheckAutoScroll;
+	BOOL	m_bRefreshBySig;
 
 	CChannelDlg* m_pDlgChannel;
 
@@ -78,4 +79,5 @@ public:
 	afx_msg void OnAcceleratorCtrlX();
 	virtual BOOL PreTranslateMessage(MSG* pMsg);
 	afx_msg void OnTimer(UINT_PTR nIDEvent);
+	afx_msg void OnLogRefreshBySig();
 };

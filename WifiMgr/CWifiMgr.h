@@ -66,6 +66,13 @@ enum class WIFI_STATUS
 	disconnected,
 };
 
+typedef struct _ConnInfo
+{
+	GUID	guidInf;
+	GUID	guidConn;
+	DWORD	dwConnectivity;
+}ConnInfo, * PConnInfo;
+
 class CWifiMgr
 {
 public:
@@ -93,6 +100,7 @@ public:
 
 	BOOL	GetRadioState();
 	SIZE_T	GetAvailableWifi();
+	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 
 	VOID	SetRadioState(BOOL bState);
 	//VOID	SetLastConnected(DOT11_SSID ssid);
