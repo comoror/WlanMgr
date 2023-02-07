@@ -57,16 +57,20 @@ BOOL CChannelDlg::OnInitDialog()
 
 VOID CChannelDlg::SetChannelInfo(DWORD row)
 {
-	if (row >= CWifiMgr::getInstance().m_vecAvailableWifi.size())
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+	if (row >= vecWifis.size())
 	{
+		m_listChannel.DeleteAllItems();
 		return;
 	}
 
-	WifiInfo wifi = CWifiMgr::getInstance().m_vecAvailableWifi[row];
+	WifiInfo wifi = vecWifis[row];
 	DWORD index = wifi.index;
 
-	if (CWifiMgr::getInstance().m_mapChannels.find(index) == CWifiMgr::getInstance().m_mapChannels.end())
+	std::map<DWORD, std::vector<WifiChannel>> mapChannels = CWifiMgr::getInstance().GetWiFiChannels();
+	if (mapChannels.find(index) == mapChannels.end())
 	{
+		m_listChannel.DeleteAllItems();
 		return;
 	}
 	CString strCol, strSsid;
@@ -83,7 +87,7 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	GetDlgItem(IDC_STATIC_INDEX)->SetWindowText(strCol);
 	GetDlgItem(IDC_STATIC_SSID)->SetWindowText(strSsid);
 
-	std::vector<WifiChannel> vecChannel = CWifiMgr::getInstance().m_mapChannels[index];
+	std::vector<WifiChannel> vecChannel = mapChannels[index];
 	m_listChannel.DeleteAllItems();
 
 	CString strIndex, strConnected, strFreq, strQuality, strRssi, strProto;

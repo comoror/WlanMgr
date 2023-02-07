@@ -99,13 +99,14 @@ public:
 	DWORD   Forget(WCHAR* pwszProfileName);
 
 	BOOL	GetRadioState();
-	SIZE_T	GetAvailableWifi();
+	SIZE_T	UpdateAvailableWifi();
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 
 	VOID	SetRadioState(BOOL bState);
 	//VOID	SetLastConnected(DOT11_SSID ssid);
 
-	//VOID	DoRecovery();
+	std::vector<WifiInfo>						GetAvailableWiFi();
+	std::map<DWORD, std::vector<WifiChannel>>	GetWiFiChannels();
 
 	bool	m_bHasAutoWifi;	
 	bool	m_bIsConnected;	
@@ -115,15 +116,14 @@ public:
 	DWORD	m_dwConnectivity;
 	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
 
-	std::vector<WifiInfo> m_vecAvailableWifi;
-	std::map<DWORD, std::vector<WifiChannel>> m_mapChannels;
-
 private:
 	HANDLE	m_wlanHandle;
 	BOOL	m_bRadioState;
 
-	std::mutex	m_mtxVec;
-	std::vector<WifiProfile> m_vecProfiles;
+	std::mutex					m_mtxVec;
+	std::vector<WifiProfile>	m_vecProfiles;
+	std::vector<WifiInfo>		m_vecAvailableWifi;
+	std::map<DWORD, std::vector<WifiChannel>> m_mapChannels;
 
 	BOOL	isConnected(DWORD dwIndexIf = 0);
 	bool	isProfileNameExists(std::wstring wstrProfile);

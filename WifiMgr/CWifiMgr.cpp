@@ -164,10 +164,27 @@ bool compareFuncChannel(WifiChannel& ch1, WifiChannel& ch2)
 	return ch1.ulLinkQuality > ch2.ulLinkQuality;
 }
 
-SIZE_T CWifiMgr::GetAvailableWifi()
+std::vector<WifiInfo> CWifiMgr::GetAvailableWiFi()
+{
+	std::lock_guard<std::mutex> guard(m_mtxVec);
+
+	return m_vecAvailableWifi;
+}
+
+SIZE_T CWifiMgr::UpdateAvailableWifi()
 {
 	DWORD dwResult = 0;
 	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
+
+	std::lock_guard<std::mutex> guard(m_mtxVec);
+
+	m_bHasAutoWifi = FALSE;
+	m_bIsConnected = FALSE;
+	m_guidCurrentInf = GUID_NULL;
+
+	m_vecAvailableWifi.clear();
+	m_vecProfiles.clear();
+	m_mapChannels.clear();
 
 	dwResult = WlanEnumInterfaces(m_wlanHandle, NULL, &pIfList);
 	if (dwResult != ERROR_SUCCESS)
@@ -182,16 +199,6 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 	}
 	else
 	{
-		std::lock_guard<std::mutex> guard(m_mtxVec);
-
-		m_bHasAutoWifi = FALSE;
-		m_bIsConnected = FALSE;
-		m_guidCurrentInf = GUID_NULL;
-
-		m_vecAvailableWifi.clear();
-		m_vecProfiles.clear();
-		m_mapChannels.clear();
-
 		DWORD index = 0;
 
 		for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
@@ -307,7 +314,7 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 				DBG_TRACE("Network: %d", j);
 				DBG_TRACE("\tLength:%u, SSID: %hs", pNetwork->dot11Ssid.uSSIDLength, ucSSID);
 				//DBG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
-				//DBG_TRACE("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
+				DBG_TRACE("\tConnected: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
 				//DBG_TRACE("\tHas Profile: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) ? "True" : "False");
 				//DBG_TRACE("\tConnectable: %hs", (pNetwork->bNetworkConnectable) ? "True" : "False");
 				//DBG_TRACE("\tSecurityEnabled: %hs", (pNetwork->bSecurityEnabled) ? "True" : "False");
@@ -455,6 +462,8 @@ SIZE_T CWifiMgr::GetAvailableWifi()
 
 VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 {
+	std::lock_guard<std::mutex> guard(m_mtxVec);
+
 	for (WifiInfo& wifi : m_vecAvailableWifi)
 	{
 		if (wifi.bIsConnected)
@@ -468,6 +477,14 @@ VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 
 	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 }
+
+std::map<DWORD, std::vector<WifiChannel>> CWifiMgr::GetWiFiChannels()
+{
+	std::lock_guard<std::mutex> guard(m_mtxVec);
+
+	return m_mapChannels;
+}
+
 
 bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 	PWLAN_AVAILABLE_NETWORK pNetwork,
@@ -562,6 +579,11 @@ bool CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 
 								DBG_TRACE("!!!find %hs already connected!!!", wifi.szSSID);
 
+								wifi.nChannels = info->nChannels;
+								wifi.nGeneration = info->nGeneration;
+								wifi.nProtos = info->nProtos;
+								strcpy_s(wifi.szProtos, info->szProtos);
+
 								wifi.ulFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
 								wifi.ulLinkQuality = pBssEntry->uLinkQuality;
 								wifi.lRssi = pBssEntry->lRssi;
@@ -653,7 +675,7 @@ DWORD CWifiMgr::getScore(const WifiInfo& info)
 
 	dwScore += info.ulSignalStrength * 0.85;		//85%
 	dwScore += info.bSecurityEnabled ? 5 : 0;		//5%
-	dwScore += (info.ulFreqIndex == 2) ? 0 : 5;		//4%
+	dwScore += (info.ulFreqIndex == 2) ? 0 : 4;		//4%
 	dwScore += info.nGeneration;					//6%
 
 	return dwScore;

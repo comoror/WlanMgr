@@ -193,8 +193,13 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					//2、Wifi自动断开（原Wifi信号消失）
 					DBG_INFO("--------自动断开Wifi-----------");
-					CWifiMgr::getInstance().Rescan();
 					g_iCloseReason = 1;
+
+					if (g_bWiFiRecovery)
+					{
+						//do a scan immediately for reconnect
+						std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
+					}
 				}
 			}
 			else
@@ -588,12 +593,13 @@ VOID WR_DoRecovery(int iReason)
 			return;
 	}
 
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+	
 	//2、如果没有自动连接的，首先尝试连接上一次的WiFi
-
 	if (iReason != 1)
 	{
 		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
-		for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+		for (const auto& info : vecWifis)
 		{
 			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
 			{
@@ -615,7 +621,7 @@ VOID WR_DoRecovery(int iReason)
 	}
 
 	//3、如果连接上一次WiFi失败，尝试连接信号最好的WiFi
-	for (const auto& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+	for (const auto& info : vecWifis)
 	{
 		if (info.bHasProfile)
 		{
@@ -633,7 +639,7 @@ VOID WR_DoRecovery(int iReason)
 
 void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
 {
-	CWifiMgr::getInstance().GetAvailableWifi();
+	CWifiMgr::getInstance().UpdateAvailableWifi();
 
 	if (g_bWiFiRecovery)
 	{
@@ -888,7 +894,9 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 		return;
 	}
 	
-	WifiInfo info = CWifiMgr::getInstance().m_vecAvailableWifi[index];
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
+	WifiInfo info = vecWifis[index];
 
 	//if (info.bIsConnected)
 	//{
@@ -972,7 +980,9 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 		return;
 	}
 
-	WifiInfo info = CWifiMgr::getInstance().m_vecAvailableWifi[index];
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
+	WifiInfo info = vecWifis[index];
 
 	if (!info.bHasProfile)
 	{
@@ -1321,8 +1331,10 @@ void CWifiMgrDlg::RefreshWifiList()
 
 	m_listWifi.DeleteAllItems();
 
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
 	m_listWifi.SetRedraw(FALSE);  //解决界面刷新闪烁
-	for (const WifiInfo& info : CWifiMgr::getInstance().m_vecAvailableWifi)
+	for (const WifiInfo& info : vecWifis)
 	{
 		CString strTxRate, strRxRate;
 
@@ -1479,9 +1491,11 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 			pLVCD->clrTextBk = clrNewBkColor;
 		}
 
-		if (nItem < CWifiMgr::getInstance().m_vecAvailableWifi.size())
+		std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
+		if (nItem < vecWifis.size())
 		{
-			if (CWifiMgr::getInstance().m_vecAvailableWifi[nItem].bIsConnected)
+			if (vecWifis[nItem].bIsConnected)
 			{
 				clrNewTextColor = RGB(0, 0, 0);		//Set the text 
 				clrNewBkColor = RGB(0, 255, 0);
