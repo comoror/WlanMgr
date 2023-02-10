@@ -103,7 +103,8 @@ public:
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 
 	VOID	SetRadioState(BOOL bState);
-	//VOID	SetLastConnected(DOT11_SSID ssid);
+	VOID	SetLastConnected(DOT11_SSID ssid);
+	VOID	SetProfileAuto2Manual(CHAR*	szSSID);
 
 	std::vector<WifiInfo>						GetAvailableWiFi();
 	std::map<DWORD, std::vector<WifiChannel>>	GetWiFiChannels();

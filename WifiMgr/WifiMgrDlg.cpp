@@ -14,8 +14,6 @@
 #include <thread>
 #include <mutex>
 
-std::mutex g_mtxDump;
-
 #ifdef _DEBUG
 #define new DEBUG_NEW
 #endif
@@ -31,6 +29,8 @@ extern "C"
 #else
 #define MessageBoxTimeout MessageBoxTimeoutA
 #endif
+
+CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 
 static const char* notifyInfoACM[] = {
 	"wlan_notification_acm_start						 ",
@@ -112,12 +112,20 @@ static const char* notifyInfoAuth[] = {
 #endif
 };
 
-CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
+std::mutex g_mtxDump;
+
+static DWORD g_nRecoveryCount = 0;
 static bool g_bWiFiRecovery = false;
 static bool g_bDoingRecovery = false;
-static DWORD g_nRecoveryCount = 0;
+static std::vector<std::string> vecFailedWifi;
 
-int			g_iCloseReason = 4;			//0 用户手动断开或切换网络   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡   4 刚开机或刚初始化
+//0 用户手动断开或切换网络   
+//1 WiFi自动断开   
+//2 用户关闭了无线或打开飞行模式  
+//3 用户禁用了网卡   
+//4 刚开机或刚初始化
+//5 连接WiFi失败
+int			g_iCloseReason = 4;
 WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
 
 VOID WR_CheckInternet(GUID guidIf);
@@ -198,7 +206,10 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					if (g_bWiFiRecovery)
 					{
 						//do a scan immediately for reconnect
-						std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
+						//std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
+						std::thread([] {
+							WR_DoRecovery(g_iCloseReason);
+							}).detach();
 					}
 				}
 			}
@@ -221,33 +232,42 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		case wlan_notification_acm_connection_complete:
 		{
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-			
+
+			if (pConnData)
+			{
+				CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
+			}
+
 			if (pConnData && pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
 			{
-				//CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
-				if (g_bDoingRecovery)
-				{
-					//recovery count increase
-					g_nRecoveryCount++;
-					CString str;
-					str.Format(_T("%d"), g_nRecoveryCount);
-					pThis->GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
-				}
-
 				g_wifiStatus = WIFI_STATUS::connected;
+
+				//check internet
+				GUID guidIf = data->InterfaceGuid;
+				std::thread([guidIf]() {
+					WR_CheckInternet(guidIf);
+					}).detach();
+
+					if (g_bDoingRecovery)
+					{
+						//recovery count increase
+						g_nRecoveryCount++;
+					}
+
+					g_bDoingRecovery = false;
+					g_iCloseReason = 0;
+					vecFailedWifi.clear();
 			}
 			else
 			{
 				g_wifiStatus = WIFI_STATUS::connected_fail;
+
+				if (g_bDoingRecovery)
+				{
+					vecFailedWifi.push_back(std::string(CWifiMgr::getInstance().m_szLastConnSSID));
+					g_iCloseReason = 5;
+				}
 			}
-
-			g_bDoingRecovery = false;
-
-			//check internet
-			GUID guidIf = data->InterfaceGuid;
-			std::thread([guidIf]() {
-				WR_CheckInternet(guidIf);
-				}).detach();
 
 			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 			t.detach();
@@ -257,13 +277,13 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		case wlan_notification_acm_scan_complete:    //available network enumeration may be incorrect
 		{
 		}
-			break;
+		break;
 		case wlan_notification_acm_scan_list_refresh:
 		{
 			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
 			t.detach();
 		}
-			break;
+		break;
 
 		case wlan_notification_acm_interface_arrival:
 		{
@@ -323,23 +343,33 @@ void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			else
 			{
 				CWifiMgr::getInstance().SetRadioState(FALSE);
+
+				std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
+				t.detach();
 			}
 		}
+		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
+		{
+			//ULONG newQuality = *(ULONG*)(pData);
+
+			//CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+		}
+
 	}
 	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
 	{
-		if ((NotificationCode <= 3) && (NotificationCode >= 1))
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
-		}
-		else
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
-		}
+	if ((NotificationCode <= 3) && (NotificationCode >= 1))
+	{
+		DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
 	}
 	else
 	{
-		DBG_INFO("source: 0x%08X", NotificationSource);
+		DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
+	}
+	}
+	else
+	{
+	DBG_INFO("source: 0x%08X", NotificationSource);
 	}
 }
 
@@ -361,14 +391,14 @@ void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnecti
 			CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
 			CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
 		}
-	}).detach();
+		}).detach();
 
-	SYSTEMTIME ct;
-	GetLocalTime(&ct);
+		SYSTEMTIME ct;
+		GetLocalTime(&ct);
 
-	g_mtxDump.lock();
-	m_pThis->WriteLog2(ct, connectionId, newConnectivity);
-	g_mtxDump.unlock();
+		g_mtxDump.lock();
+		m_pThis->WriteLog2(ct, connectionId, newConnectivity);
+		g_mtxDump.unlock();
 }
 
 void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
@@ -574,33 +604,82 @@ VOID WR_DoRecovery(int iReason)
 
 	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 0);	}).detach();
 
-	g_bDoingRecovery = true;
-
 	//0、如果正在连接或者已经连接，不再尝试连接
 	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
 	{
 		DBG_INFO("wifi is connecting or connected, quit recovery");
 		std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 1);	}).detach();
+		return;
 	}
 
-	//1、是否有自动连接的WiFi，如果有，由系统连接
-	if (CWifiMgr::getInstance().m_bHasAutoWifi)
-	{
-		DBG_INFO("has auto connect wifi, quit recovery");
-		std::thread([] {
-			CWifiMgrDlg::Dump3(TRUE, 2);
-			}).detach();
-			return;
-	}
+	////1、是否有自动连接的WiFi，如果有，由系统连接
+	//if (CWifiMgr::getInstance().m_bHasAutoWifi)
+	//{
+	//	DBG_INFO("has auto connect wifi, quit recovery");
+	//	std::thread([] {
+	//		CWifiMgrDlg::Dump3(TRUE, 2);
+	//		}).detach();
+	//		return;
+	//}
+
+	g_bDoingRecovery = true;
 
 	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
-	
-	//2、如果没有自动连接的，首先尝试连接上一次的WiFi
-	if (iReason != 1)
+
+	if (iReason == 1)   //自动断开，不连上次WiFi，连接信号最好的WiFi
 	{
 		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
+
 		for (const auto& info : vecWifis)
 		{
+			if (info.bHasProfile)
+			{
+				if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
+				{
+					continue;
+				}
+				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+				{
+					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
+					DBG_INFO("=====重连成功====");
+					return;
+				}
+			}
+		}
+	}
+	else if (iReason == 5)   //连接WiFi失败，换其他
+	{
+		for (const auto& info : vecWifis)
+		{
+			if (info.bHasProfile)
+			{
+				bool bSkip = false;
+				for (const auto& failedwifi : vecFailedWifi)
+				{
+					if (failedwifi.compare(info.szSSID) == 0)
+					{
+						bSkip = true;
+						break;
+					}
+				}
+				if (bSkip)
+					continue;
+
+				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+				{
+					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
+					DBG_INFO("=====重连成功====");
+					return;
+				}
+			}
+		}
+	}
+	else  //其他情况，先连接上次WiFi
+	{
+		for (const auto& info : vecWifis)
+		{
+			DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
+
 			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
 			{
 				DBG_INFO("find last connect WiFi: %d", info.index);
@@ -620,19 +699,8 @@ VOID WR_DoRecovery(int iReason)
 		}
 	}
 
-	//3、如果连接上一次WiFi失败，尝试连接信号最好的WiFi
-	for (const auto& info : vecWifis)
-	{
-		if (info.bHasProfile)
-		{
-			if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-			{
-				std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
-				DBG_INFO("=====重连成功====");
-				return;
-			}
-		}
-	}
+	//3、如果连接上一次WiFi失败，尝试
+
 	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 6);	}).detach();
 	DBG_INFO("=====重连失败====");
 }
@@ -1738,6 +1806,10 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
+	ConnInfo info = WR_GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
+	CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
+	CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
+
 	GetDlgItem(IDC_STATIC_CONN_GUID)->
 		SetWindowText(util_string::string2wstring(
 			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentConn), std::locale("").name()).c_str());
@@ -1746,6 +1818,9 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf), std::locale("").name()).c_str());
 
 	CString str;
+	str.Format(_T("%d"), g_nRecoveryCount);
+	GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
+
 	DWORD newConnectivity = CWifiMgr::getInstance().m_dwConnectivity;
 	if (newConnectivity == 0)
 	{

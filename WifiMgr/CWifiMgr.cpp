@@ -83,8 +83,6 @@ DWORD CWifiMgr::Reset()
 	m_guidCurrentConn = GUID_NULL;
 	m_dwConnectivity = 0;
 
-	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
-
 	m_vecAvailableWifi.clear();
 	m_vecProfiles.clear();
 
@@ -389,8 +387,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 
 				if (info.bIsConnected)
 				{
-					memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
-					memcpy(m_szLastConnSSID, pNetwork->dot11Ssid.ucSSID, pNetwork->dot11Ssid.uSSIDLength);
+					SetLastConnected(pNetwork->dot11Ssid);
 				}
 
 				if (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE)
@@ -730,6 +727,7 @@ DWORD CWifiMgr::Rescan()
 	return 0;
 }
 
+//connect a wifi with profile
 DWORD CWifiMgr::Connect(WifiInfo info, const WCHAR* pProfileName)
 {
 	WLAN_CONNECTION_PARAMETERS wlanConnPara;
@@ -813,7 +811,7 @@ bool CWifiMgr::isProfileNameExists(std::wstring wstrProfile)
 {
 	for (const auto& profile : m_vecProfiles)
 	{
-		if (profile.indexIf == profile.indexIf)
+		if (profile.indexIf == 0)   //only care index 0 interface
 		{
 			if (wstrProfile.compare(profile.wszProfileName) == 0)
 			{
@@ -838,6 +836,7 @@ std::string ssid2hex(char* ssid)
 	return strHex;
 }
 
+//connect a wifi with passcode
 DWORD CWifiMgr::Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect)
 {
 	DWORD dwResult = 0;
@@ -943,6 +942,7 @@ L"<?xml version=\"1.0\"?>"\
 "</WLANProfile>"\
 ;
 
+//connect to a open wifi
 DWORD CWifiMgr::Connect3(WifiInfo info)
 {
 	DWORD dwResult = 0;
@@ -1075,8 +1075,70 @@ VOID CWifiMgr::SetRadioState(BOOL bState)
 	m_bRadioState = bState;
 }
 
-//VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
-//{
-//	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
-//	memcpy(m_szLastConnSSID, ssid.ucSSID, ssid.uSSIDLength);
-//}
+VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
+{
+	memset(m_szLastConnSSID, 0, DOT11_SSID_MAX_LENGTH + 1);
+	memcpy(m_szLastConnSSID, ssid.ucSSID, ssid.uSSIDLength);
+}
+
+VOID CWifiMgr::SetProfileAuto2Manual(CHAR* szSSID)
+{
+	DWORD dwResult = 0;
+
+	for (auto& wifi : m_vecAvailableWifi)
+	{
+		if (strcmp(wifi.szSSID, szSSID) == 0)
+		{
+			if (!wifi.bAutoConnect)
+			{
+				return;
+			}
+
+			PWCHAR pXmlContent = NULL;
+			dwResult = WlanGetProfile(m_wlanHandle,
+				&wifi.guidIf,
+				wifi.wszProfileName,
+				NULL,
+				&pXmlContent,
+				NULL, NULL);
+			if (ERROR_SUCCESS != dwResult)
+			{
+				DBG_ERROR("WlanGetProfile() failed: %d", dwResult);
+			}
+			else
+			{
+				std::wstring cstrXml(pXmlContent);
+
+				size_t pos = cstrXml.find(L"<connectionMode>manual</connectionMode>");
+				if (pos != std::wstring::npos)
+				{
+					cstrXml.replace(pos, wcslen(L"<connectionMode>manual</connectionMode>"), L"<connectionMode>auto</connectionMode>");
+
+					DWORD dwReasonCode = 0;
+					dwResult = WlanSetProfile(m_wlanHandle,
+						&wifi.guidIf,
+						0,
+						cstrXml.c_str(),
+						NULL,
+						TRUE,
+						NULL,
+						&dwReasonCode);
+					if (ERROR_SUCCESS != dwResult)
+					{
+						DBG_ERROR("WlanSetProfile() failed: %d, reason code: %d", dwResult, dwReasonCode);
+					}
+					else
+					{
+						DBG_INFO("WlanSetProfile() ok");
+					}
+				}
+			}
+			if (pXmlContent)
+			{
+				WlanFreeMemory(pXmlContent);
+				pXmlContent = NULL;
+			}
+			return;
+		}
+	}
+}
