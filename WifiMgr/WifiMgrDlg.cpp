@@ -10,6 +10,7 @@
 #include "CWifiMgr.h"
 #include "CNetMon.h"
 #include "CWifiAuthDlg.h"
+#include "WlanManager.h"
 
 #include <thread>
 #include <mutex>
@@ -32,68 +33,15 @@ extern "C"
 
 CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 
-static const char* notifyInfoACM[] = {
-	"wlan_notification_acm_start						 ",
-	"wlan_notification_acm_autoconf_enabled				 ",
-	"wlan_notification_acm_autoconf_disabled			 ",
-	"wlan_notification_acm_background_scan_enabled		 ",
-	"wlan_notification_acm_background_scan_disabled		 ",
-	"wlan_notification_acm_bss_type_change				 ",
-	"wlan_notification_acm_power_setting_change			 ",
-	"wlan_notification_acm_scan_complete				 ",
-	"wlan_notification_acm_scan_fail					 ",
-	"wlan_notification_acm_connection_start				 ",
-	"wlan_notification_acm_connection_complete			 ",
-	"wlan_notification_acm_connection_attempt_fail		 ",
-	"wlan_notification_acm_filter_list_change			 ",
-	"wlan_notification_acm_interface_arrival			 ",
-	"wlan_notification_acm_interface_removal			 ",
-	"wlan_notification_acm_profile_change				 ",
-	"wlan_notification_acm_profile_name_change			 ",
-	"wlan_notification_acm_profiles_exhausted			 ",
-	"wlan_notification_acm_network_not_available		 ",
-	"wlan_notification_acm_network_available			 ",
-	"wlan_notification_acm_disconnecting				 ",
-	"wlan_notification_acm_disconnected					 ",
-	"wlan_notification_acm_adhoc_network_state_change	 ",
-	"wlan_notification_acm_profile_unblocked			 ",
-	"wlan_notification_acm_screen_power_change			 ",
-	"wlan_notification_acm_profile_blocked				 ",
-	"wlan_notification_acm_scan_list_refresh			 ",
-	"wlan_notification_acm_operational_state_change		 ",
-	"wlan_notification_acm_end							 ",
-};
+static std::mutex g_mtxLog;
 
-static const char* notifyInfoMSM[] = {
-	"wlan_notification_msm_start						 ",
-	"wlan_notification_msm_associating					 ",
-	"wlan_notification_msm_associated					 ",
-	"wlan_notification_msm_authenticating				 ",
-	"wlan_notification_msm_connected					 ",
-	"wlan_notification_msm_roaming_start				 ",
-	"wlan_notification_msm_roaming_end					 ",
-	"wlan_notification_msm_radio_state_change			 ",
-	"wlan_notification_msm_signal_quality_change		 ",
-	"wlan_notification_msm_disassociating				 ",
-	"wlan_notification_msm_disconnected					 ",
-	"wlan_notification_msm_peer_join					 ",
-	"wlan_notification_msm_peer_leave					 ",
-	"wlan_notification_msm_adapter_removal				 ",
-	"wlan_notification_msm_adapter_operation_mode_change ",
-	"wlan_notification_msm_link_degraded				 ",
-	"wlan_notification_msm_link_improved				 ",
-	"wlan_notification_msm_end							 ",
-};
+extern const char* notifyInfoACM[];
+extern const char* notifyInfoMSM[];
+extern const char* notifyInfoONEX[];
 
-static const char* notifyInfoONEX[] = {
-	"wlan_notification_onex_start						 ",
-	"OneXNotificationTypeResultUpdate					 ",
-	"OneXNotificationTypeAuthRestarted					 ",
-	"OneXNotificationTypeEventInvalid				 ",
-	"wlan_notification_onex_end					 ",
-};
+extern WIFI_STATUS		g_wifiStatus;
 
-static const char* notifyInfoAuth[] = {
+const char* notifyInfoAuth[] = {
 	"INVALID",
 	"80211_OPEN", //1,
 	"80211_SHARED_KEY", //2,
@@ -112,21 +60,8 @@ static const char* notifyInfoAuth[] = {
 #endif
 };
 
-std::mutex g_mtxDump;
-
-static DWORD g_nRecoveryCount = 0;
-static bool g_bWiFiRecovery = false;
-static bool g_bDoingRecovery = false;
-static std::vector<std::string> vecFailedWifi;
-
-//0 用户手动断开或切换网络   
-//1 WiFi自动断开   
-//2 用户关闭了无线或打开飞行模式  
-//3 用户禁用了网卡   
-//4 刚开机或刚初始化
-//5 连接WiFi失败
-int			g_iCloseReason = 4;
-WIFI_STATUS	g_wifiStatus = WIFI_STATUS::initial;
+DWORD g_nRecoveryCount = 0;
+bool g_bWiFiRecoveryEnabled = false;
 
 VOID WR_CheckInternet(GUID guidIf);
 VOID WR_DoRecovery(int iReason);
@@ -143,244 +78,14 @@ void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivi
 	t.detach();
 }
 
-
-void CWifiMgrDlg::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
-{
-	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pNotifyData;
-	if (data == NULL)
-	{
-		return;
-	}
-
-	DWORD NotificationSource = data->NotificationSource;
-	DWORD NotificationCode = data->NotificationCode;
-
-	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
-	PVOID pData = NULL;
-	if ((data->pData != NULL) && (data->dwDataSize > 0))
-	{
-		pData = (PVOID)malloc(data->dwDataSize);
-		if (pData)
-		{
-			memcpy(pData, data->pData, data->dwDataSize);
-		}
-	}
-	std::thread t(&CWifiMgrDlg::Dump, pThis, NotificationSource, NotificationCode, pData);
-	t.detach();
-
-	if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
-	{
-		if (NotificationCode <= wlan_notification_acm_end)
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ACM: %hs", notifyInfoACM[NotificationCode]);
-		}
-		else
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_ACM: %d", NotificationCode);
-		}
-
-		switch (NotificationCode)
-		{
-		case wlan_notification_acm_disconnecting:
-		{
-			g_wifiStatus = WIFI_STATUS::disconnecting;
-		}
-		break;
-
-		case wlan_notification_acm_disconnected:
-		{
-			if (CWifiMgr::getInstance().GetRadioState())
-			{
-				if (g_wifiStatus == WIFI_STATUS::disconnecting)
-				{
-					//1、用户切换Wifi或手动断开Wifi
-					DBG_INFO("--------手动切换Wifi或手动断开Wifi-----------");
-					g_iCloseReason = 0;
-				}
-				else
-				{
-					//2、Wifi自动断开（原Wifi信号消失）
-					DBG_INFO("--------自动断开Wifi-----------");
-					g_iCloseReason = 1;
-
-					if (g_bWiFiRecovery)
-					{
-						//do a scan immediately for reconnect
-						//std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
-						std::thread([] {
-							WR_DoRecovery(g_iCloseReason);
-							}).detach();
-					}
-				}
-			}
-			else
-			{
-				DBG_INFO("--------用户关闭了无线或打开了飞行模式-----------");
-				g_iCloseReason = 2;
-			}
-
-			g_wifiStatus = WIFI_STATUS::disconnected;
-
-			std::thread([] {	CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);	}).detach();
-		}
-		break;
-		case wlan_notification_acm_connection_start:
-		{
-			g_wifiStatus = WIFI_STATUS::connecting;
-		}
-		break;
-		case wlan_notification_acm_connection_complete:
-		{
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-
-			if (pConnData)
-			{
-				CWifiMgr::getInstance().SetLastConnected(pConnData->dot11Ssid);
-			}
-
-			if (pConnData && pConnData->wlanReasonCode == WLAN_REASON_CODE_SUCCESS)
-			{
-				g_wifiStatus = WIFI_STATUS::connected;
-
-				//check internet
-				GUID guidIf = data->InterfaceGuid;
-				std::thread([guidIf]() {
-					WR_CheckInternet(guidIf);
-					}).detach();
-
-					if (g_bDoingRecovery)
-					{
-						//recovery count increase
-						g_nRecoveryCount++;
-					}
-
-					g_bDoingRecovery = false;
-					g_iCloseReason = 0;
-					vecFailedWifi.clear();
-			}
-			else
-			{
-				g_wifiStatus = WIFI_STATUS::connected_fail;
-
-				if (g_bDoingRecovery)
-				{
-					vecFailedWifi.push_back(std::string(CWifiMgr::getInstance().m_szLastConnSSID));
-					g_iCloseReason = 5;
-				}
-			}
-
-			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-			t.detach();
-		}
-		break;
-
-		case wlan_notification_acm_scan_complete:    //available network enumeration may be incorrect
-		{
-		}
-		break;
-		case wlan_notification_acm_scan_list_refresh:
-		{
-			std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-			t.detach();
-		}
-		break;
-
-		case wlan_notification_acm_interface_arrival:
-		{
-			if (g_bWiFiRecovery)
-			{
-				//scan immediately
-				std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
-			}
-		}
-		break;
-
-		case wlan_notification_acm_interface_removal:
-		{
-			if (CWifiMgr::getInstance().m_bIsConnected)
-			{
-				g_iCloseReason = 3;
-				std::thread([] {	CWifiMgrDlg::Dump3(FALSE, g_iCloseReason);	}).detach();
-			}
-
-			CWifiMgr::getInstance().SetRadioState(FALSE);
-		}
-		break;
-
-		//case wlan_notification_acm_profile_change:
-		//{
-		//  //pConnData is NULL
-		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-		// 
-		//	std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-		//	t.detach();
-		//}
-
-		default:
-			break;
-		}
-	}
-	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
-	{
-		if (NotificationCode <= wlan_notification_msm_end)
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
-		}
-		else
-		{
-			//Windows 10 22H2 会出现NotificationCode = 59
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
-		}
-
-		if (NotificationCode == wlan_notification_msm_radio_state_change)
-		{
-			PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)data->pData;
-			if (pRadioState && (pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
-				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
-			{
-				CWifiMgr::getInstance().SetRadioState(TRUE);
-			}
-			else
-			{
-				CWifiMgr::getInstance().SetRadioState(FALSE);
-
-				std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-				t.detach();
-			}
-		}
-		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
-		{
-			//ULONG newQuality = *(ULONG*)(pData);
-
-			//CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
-		}
-
-	}
-	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
-	{
-	if ((NotificationCode <= 3) && (NotificationCode >= 1))
-	{
-		DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %hs", notifyInfoONEX[NotificationCode]);
-	}
-	else
-	{
-		DBG_INFO("WLAN_NOTIFICATION_SOURCE_ONEX: %d", NotificationCode);
-	}
-	}
-	else
-	{
-	DBG_INFO("source: 0x%08X", NotificationSource);
-	}
-}
-
 void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
 {
 	SYSTEMTIME ct;
 	GetLocalTime(&ct);
 
-	g_mtxDump.lock();
+	g_mtxLog.lock();
 	pThis->WriteLog(ct, NotificationSource, NotificationCode, pData);
-	g_mtxDump.unlock();
+	g_mtxLog.unlock();
 }
 
 void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
@@ -396,9 +101,9 @@ void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnecti
 		SYSTEMTIME ct;
 		GetLocalTime(&ct);
 
-		g_mtxDump.lock();
+		g_mtxLog.lock();
 		m_pThis->WriteLog2(ct, connectionId, newConnectivity);
-		g_mtxDump.unlock();
+		g_mtxLog.unlock();
 }
 
 void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
@@ -406,9 +111,9 @@ void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
 	SYSTEMTIME ct;
 	GetLocalTime(&ct);
 
-	g_mtxDump.lock();
+	g_mtxLog.lock();
 	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
-	g_mtxDump.unlock();
+	g_mtxLog.unlock();
 }
 
 GUID WR_GetConnectionGUID(GUID guidIf)
@@ -526,13 +231,13 @@ ConnInfo WR_GetConnInfo(GUID guidIf)
 				hr = _pNetworkConn->GetConnectivity(&connectivity);
 				if (hr == S_OK)
 				{
-					DBG_INFO("Connectivity: %d", connectivity);
+					DBG_TRACE("Connectivity: %d", connectivity);
 				}
 
 				hr = _pNetworkConn->GetConnectionId(&guidConn);
 				if (hr == S_OK)
 				{
-					DBG_INFO("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
+					DBG_TRACE("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
 				}
 			}
 		}
@@ -586,147 +291,6 @@ VOID WR_CheckInternet(GUID guidIf)
 	}
 }
 
-//0		开始执行恢复   
-//1		已连接或正在连接，退出   
-//2		有自动连接WiFi，退出
-//3		重连上次连接WiFi成功
-//4		重连上次连接WiFi失败
-//5		重连评分最好WiFi成功
-//6		重连评分最好WiFi失败
-
-VOID WR_DoRecovery(int iReason)
-{
-	if (!iReason)
-	{
-		DBG_INFO("wifi is disconnected by user, no need to manual connect");
-		return;
-	}
-
-	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 0);	}).detach();
-
-	//0、如果正在连接或者已经连接，不再尝试连接
-	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
-	{
-		DBG_INFO("wifi is connecting or connected, quit recovery");
-		std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 1);	}).detach();
-		return;
-	}
-
-	////1、是否有自动连接的WiFi，如果有，由系统连接
-	//if (CWifiMgr::getInstance().m_bHasAutoWifi)
-	//{
-	//	DBG_INFO("has auto connect wifi, quit recovery");
-	//	std::thread([] {
-	//		CWifiMgrDlg::Dump3(TRUE, 2);
-	//		}).detach();
-	//		return;
-	//}
-
-	g_bDoingRecovery = true;
-
-	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
-
-	if (iReason == 1)   //自动断开，不连上次WiFi，连接信号最好的WiFi
-	{
-		DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
-
-		for (const auto& info : vecWifis)
-		{
-			if (info.bHasProfile)
-			{
-				if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
-				{
-					continue;
-				}
-				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-				{
-					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
-					DBG_INFO("=====重连成功====");
-					return;
-				}
-			}
-		}
-	}
-	else if (iReason == 5)   //连接WiFi失败，换其他
-	{
-		for (const auto& info : vecWifis)
-		{
-			if (info.bHasProfile)
-			{
-				bool bSkip = false;
-				for (const auto& failedwifi : vecFailedWifi)
-				{
-					if (failedwifi.compare(info.szSSID) == 0)
-					{
-						bSkip = true;
-						break;
-					}
-				}
-				if (bSkip)
-					continue;
-
-				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-				{
-					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 5);	}).detach();
-					DBG_INFO("=====重连成功====");
-					return;
-				}
-			}
-		}
-	}
-	else  //其他情况，先连接上次WiFi
-	{
-		for (const auto& info : vecWifis)
-		{
-			DBG_INFO("m_szLastConnSSID: %hs", CWifiMgr::getInstance().m_szLastConnSSID);
-
-			if (strcmp(info.szSSID, CWifiMgr::getInstance().m_szLastConnSSID) == 0)
-			{
-				DBG_INFO("find last connect WiFi: %d", info.index);
-				if (!CWifiMgr::getInstance().Connect(info, info.wszProfileName))
-				{
-					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 3);	}).detach();
-					DBG_INFO("=====重连上次热点成功====");
-					return;
-				}
-				else
-				{
-					DBG_INFO("=====重连上次热点失败====");
-					std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 4);	}).detach();
-				}
-				break;
-			}
-		}
-	}
-
-	//3、如果连接上一次WiFi失败，尝试
-
-	std::thread([] {	CWifiMgrDlg::Dump3(TRUE, 6);	}).detach();
-	DBG_INFO("=====重连失败====");
-}
-
-void CWifiMgrDlg::RefreshUI(CWifiMgrDlg* pThis)
-{
-	CWifiMgr::getInstance().UpdateAvailableWifi();
-
-	if (g_bWiFiRecovery)
-	{
-		//已连接，就不执行恢复
-		if (CWifiMgr::getInstance().m_bIsConnected)
-		{
-			DBG_INFO("wifi is connected, no need to manual connect");
-		}
-		else
-		{
-			std::thread([] {
-				WR_DoRecovery(g_iCloseReason);
-				}).detach();
-		}
-	}
-
-	pThis->RefreshWifiList();
-}
-
 // 用于应用程序“关于”菜单项的 CAboutDlg 对话框
 
 class CAboutDlg : public CDialogEx
@@ -769,7 +333,8 @@ CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
 	m_pDlgChannel(NULL),
 	m_bRecovery(FALSE),
 	m_bCheckAutoScroll(TRUE),
-	m_bRefreshBySig(TRUE)
+	m_bRefreshBySig(TRUE),
+	m_hEventTrace(NULL)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_hAccel = ::LoadAccelerators(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_ACCELERATOR1));
@@ -874,12 +439,16 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 600);
 
 	//start monitor Wifi status
-	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
 
 	InstanceOfNetworkMonitor().RegisteCallback((NETCONN_CHANGE_CALLBACK)OnNetConnChangeCallback);
 
 	m_pDlgChannel = new CChannelDlg();
 	m_pDlgChannel->Create(IDD_DIALOG_CHANNEL, this);
+
+#define SMART_WIRELESS_TRACE_EVENT		L"Global\\{CA9C6333-D6F3-4AAB-97BE-4D8660834334}"
+
+	m_hEventTrace = CreateEvent(NULL, FALSE, TRUE, SMART_WIRELESS_TRACE_EVENT);
 
 	SetTimer(1, 1000, NULL);
 
@@ -966,17 +535,17 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 
 	WifiInfo info = vecWifis[index];
 
-	//if (info.bIsConnected)
-	//{
-	//	MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
-	//	return;
-	//}
+	if (info.bIsConnected)
+	{
+		MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
+		return;
+	}
 
 	if ((!info.bHasProfile))
 	{
-		if (info.bSecurityEnabled)
+		if (info.wlanNetwork.bSecurityEnabled)
 		{
-			if (info.dot11DefaultAuthAlgorithm == 6)
+			if (info.wlanNetwork.dot11DefaultAuthAlgorithm == 6)
 			{
 				MessageBox(_T("选中Wifi认证方法不支持，请使用操作系统连接或联系IT管理员"), _T("无线管理"));
 				return;
@@ -984,9 +553,9 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 
 			CWifiAuthDlg dlg;
 
-			if (strlen(info.szSSID) > 0)
+			if (info.utf8ssid.length() > 0)
 			{
-				dlg.m_strSSID.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+				dlg.m_strSSID.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.utf8ssid)).c_str());
 			}
 			else
 			{
@@ -1003,7 +572,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			std::string pin = util_string::wstring2utf8string(dlg.m_strPin.GetBuffer());
 			dlg.m_strPin.ReleaseBuffer();
 
-			if (CWifiMgr::getInstance().Connect2(info, ssid, pin, dlg.m_bAutoConn))
+			if (CWifiMgr::getInstance().ConnectByPasscode(info, ssid, pin, dlg.m_bAutoConn))
 			{
 				MessageBox(_T("操作失败！"), _T("无线管理"));
 			}
@@ -1014,7 +583,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 		}
 		else
 		{
-			if (CWifiMgr::getInstance().Connect3(info))
+			if (CWifiMgr::getInstance().ConnectOpenWifi(info))
 			{
 				MessageBox(_T("操作失败！"), _T("无线管理"));
 			}
@@ -1026,7 +595,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 	}
 	else
 	{
-		if (CWifiMgr::getInstance().Connect(info, info.wszProfileName))
+		if (CWifiMgr::getInstance().ConnectByProfile(info, info.wlanNetwork.strProfileName))
 		{
 			MessageBox(_T("操作失败！"), _T("无线管理"));
 		}
@@ -1058,7 +627,7 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 		return;
 	}
 
-	if (CWifiMgr::getInstance().Forget(info.wszProfileName))
+	if (CWifiMgr::getInstance().Forget(info.wlanNetwork.strProfileName))
 	{
 		MessageBox(_T("忘记失败！"), _T("无线管理"));
 	}
@@ -1096,8 +665,12 @@ BOOL CWifiMgrDlg::DestroyWindow()
 
 	InstanceOfNetworkMonitor().UnRegisteCallback();
 
-	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, false, NULL);
+	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, false, NULL);
 
+	if (m_hEventTrace)
+	{
+		CloseHandle(m_hEventTrace);
+	}
 	return CDialogEx::DestroyWindow();
 }
 
@@ -1230,11 +803,6 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 			{
 				ULONG newQuality = *(ULONG*)(pData);
 				strReason.Format(_T("new quality: %d"), newQuality);
-
-				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
-
-				if(m_bRefreshBySig)
-					RefreshWifiList();
 			}
 			else if (ncode == wlan_notification_msm_radio_state_change)
 			{
@@ -1363,15 +931,23 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason)
 	{
 		strEvent = _T("断开原因");
 
-		//0 用户手动断开或切换网络   1  WiFi自动断开   2 用户关闭了无线或打开飞行模式  3 用户禁用了网卡  4刚开机或刚初始化
-		switch (iStepOrReason)
+		//0	user disconnect or switch ap
+		//1	auto disconnect
+		//2	wifi off or flight mode on
+		//3	netcard disabled
+		//4	init state or session unlock
+		//5 connect fail, try next
+		switch ((CLOSE_REASON)iStepOrReason)
 		{
-		case 0:		strReason = _T("用户手动断开或切换网络");		break;
-		case 1:		strReason = _T("WiFi自动断开");		break;
-		case 2:		strReason = _T("无线关闭或飞行模式打开");		break;
-		case 3:		strReason = _T("网卡禁用");		break;
-		case 4:		strReason = _T("刚开机或刚初始化");		break;
-		default:	strEvent = _T("未知操作");		break;
+		case CLOSE_REASON::initial:			strReason = _T("状态重置");		break;
+		case CLOSE_REASON::user_close:		strReason = _T("用户手动断开或切换网络");		break;
+		case CLOSE_REASON::auto_close:		strReason = _T("WiFi自动断开（信号消失）");		break;
+		case CLOSE_REASON::radio_off:		strReason = _T("无线关闭或飞行模式打开");		break;
+		case CLOSE_REASON::netcard_disable:	strReason = _T("网卡禁用");		break;
+		case CLOSE_REASON::session_unlock:	strReason = _T("用户解锁登录");		break;
+		case CLOSE_REASON::plugin_start:	strReason = _T("初始化");		break;
+		case CLOSE_REASON::connect_fail:	strReason = _T("连接失败，尝试下一个");		break;
+		default:	strReason = _T("未知错误");					break;
 		}
 	}
 
@@ -1388,6 +964,41 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason)
 	}
 }
 
+VOID getWiFiProtosString(__in DWORD dwProtoFlags, __inout CHAR* szBuf, __in SIZE_T sizeBuf)
+{
+	DWORD n = 0;
+	DWORD dwFlag = dwProtoFlags;
+	CHAR szProtos[64] = { 0 };
+
+	while (dwFlag)
+	{
+		if (dwFlag & 1)
+		{
+			if (n == 0)
+			{
+				strcat_s(szProtos, "?");
+			}
+			else
+			{
+				strcat_s(szProtos, strlen(szProtos) ? "/" : "");
+#pragma warning(push)		
+#pragma warning(disable:4996)
+				CHAR buf[10] = { 0 };
+				strcat_s(szProtos, _itoa(n, buf, 10));
+#pragma warning(pop)
+			}
+		}
+
+		dwFlag >>= 1;
+		n++;
+	}
+
+	if (szBuf)
+	{
+		strcpy_s(szBuf, sizeBuf, szProtos);
+	}
+}
+
 void CWifiMgrDlg::RefreshWifiList()
 {
 	int i = 0;
@@ -1397,41 +1008,59 @@ void CWifiMgrDlg::RefreshWifiList()
 
 	CString strQuality, strRssi, strFreq, strScore;
 
+	m_listWifi.SetRedraw(FALSE);  //解决界面刷新闪烁
 	m_listWifi.DeleteAllItems();
 
 	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
 
-	m_listWifi.SetRedraw(FALSE);  //解决界面刷新闪烁
 	for (const WifiInfo& info : vecWifis)
 	{
 		CString strTxRate, strRxRate;
 
 		strIndex.Format(_T("%d"), i + 1);
-		if (strlen(info.szSSID) == 0)
+		if (info.utf8ssid.length() == 0)
 		{
 			strSsid = _T("隐藏的网络");
 		}
 		else
 		{
-			strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.szSSID)).c_str());
+			strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(info.utf8ssid)).c_str());
 		}
-		strSignal.Format(_T("%d"), info.ulSignalStrength);
+		strSignal.Format(_T("%d"), info.ulSignalQuality);
 		strConnected.Format(_T("%hs"), info.bIsConnected ? "True" : "False");
-		strAutoConn.Format(_T("%hs"), info.bAutoConnect ? "True" : "False");
 		strHasProfile.Format(_T("%hs"), info.bHasProfile ? "True" : "False");
-		strSecurity.Format(_T("%hs"), info.bSecurityEnabled ? "True" : "False");
-		strProtoCount.Format(_T("%d"), info.nProtos);
-		strProtos.Format(_T("%hs"), info.szProtos);
+		strSecurity.Format(_T("%hs"), info.wlanNetwork.bSecurityEnabled ? "True" : "False");
 		strChannels.Format(_T("%d"), info.nChannels);
-		if (info.dot11DefaultAuthAlgorithm < ARRAYSIZE(notifyInfoAuth))
+		if (info.iAutoConnect == 2)
 		{
-			strAuth.Format(_T("%hs"), notifyInfoAuth[info.dot11DefaultAuthAlgorithm]);
+			strAutoConn = _T("auto");
+		}
+		else if (info.iAutoConnect == 1)
+		{
+			strAutoConn = _T("manual");
 		}
 		else
 		{
-			strAuth.Format(_T("%d"), info.dot11DefaultAuthAlgorithm);
+			strAutoConn = _T(" - ");
 		}
-		strCipher.Format(_T("%d"), info.dot11DefaultCipherAlgorithm);
+
+		strProtoCount.Format(_T("%d"), info.nProtos);
+		if (info.dwProtoFlags)
+		{
+			CHAR szProtos[64] = { 0 };
+			getWiFiProtosString(info.dwProtoFlags, szProtos, 64);
+			strProtos.Format(_T("WiFi %hs"), szProtos);
+		}
+
+		if (info.wlanNetwork.dot11DefaultAuthAlgorithm < ARRAYSIZE(notifyInfoAuth))
+		{
+			strAuth.Format(_T("%hs"), notifyInfoAuth[info.wlanNetwork.dot11DefaultAuthAlgorithm]);
+		}
+		else
+		{
+			strAuth.Format(_T("%d"), info.wlanNetwork.dot11DefaultAuthAlgorithm);
+		}
+		strCipher.Format(_T("%d"), info.wlanNetwork.dot11DefaultCipherAlgorithm);
 
 		switch (info.ulFreqIndex)
 		{
@@ -1457,7 +1086,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		m_listWifi.InsertItem(i, strIndex);
 		m_listWifi.SetItemText(i, j++, strSsid);
 		m_listWifi.SetItemText(i, j++, strHasProfile);
-		m_listWifi.SetItemText(i, j++, info.wszProfileName);
+		m_listWifi.SetItemText(i, j++, info.wlanNetwork.strProfileName);
 		m_listWifi.SetItemText(i, j++, strConnected);
 		m_listWifi.SetItemText(i, j++, strTxRate);
 		m_listWifi.SetItemText(i, j++, strRxRate);
@@ -1474,7 +1103,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		m_listWifi.SetItemText(i, j++, strFreq);
 		m_listWifi.SetItemText(i, j++, strScore);
 
-		if (m_strSsidSelected == strSsid)
+		if ((m_strSsidSelected == strSsid) && (m_strProfileSelected.Compare(info.wlanNetwork.strProfileName) == 0))
 		{
 			m_listWifi.SetSelectionMark(i);
 		}
@@ -1570,6 +1199,14 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 				pLVCD->clrText = clrNewTextColor;
 				pLVCD->clrTextBk = clrNewBkColor;
 			}
+			
+			if (vecWifis[nItem].bIsCopy)
+			{
+				clrNewTextColor = RGB(220, 220, 220);		//Set the text 
+				clrNewBkColor = RGB(255, 255, 255);
+				pLVCD->clrText = clrNewTextColor;
+				pLVCD->clrTextBk = clrNewBkColor;
+			}
 		}
 		
 		// Tell Windows to paint the control itself.
@@ -1593,6 +1230,7 @@ void CWifiMgrDlg::OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult)
 				m_pDlgChannel->SetChannelInfo(nItem);
 
 			m_strSsidSelected = m_listWifi.GetItemText(nItem, 1);
+			m_strProfileSelected = m_listWifi.GetItemText(nItem, 3);
 		}
 	}
 
@@ -1627,7 +1265,7 @@ void CWifiMgrDlg::OnBnClickedCheckRecovery()
 {
 	// TODO: 在此添加控件通知处理程序代码
 	UpdateData();
-	g_bWiFiRecovery = (m_bRecovery) ? true : false;
+	g_bWiFiRecoveryEnabled = (m_bRecovery) ? true : false;
 }
 
 
@@ -1797,7 +1435,7 @@ void CWifiMgrDlg::CheckWlanAPI()
 	if (CWifiMgr::getInstance().CheckWlan())
 	{
 		CWifiMgr::getInstance().Reset();
-		CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)OnNotificationCallback, true, this);
+		CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
 	}
 }
 

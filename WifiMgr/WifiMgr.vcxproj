@@ -196,6 +196,7 @@
     <ClInclude Include="util_string.h" />
     <ClInclude Include="WifiMgr.h" />
     <ClInclude Include="WifiMgrDlg.h" />
+    <ClInclude Include="WlanManager.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CChannelDlg.cpp" />
@@ -212,6 +213,7 @@
     <ClCompile Include="util_string.cpp" />
     <ClCompile Include="WifiMgr.cpp" />
     <ClCompile Include="WifiMgrDlg.cpp" />
+    <ClCompile Include="WlanManager.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="WifiMgr.rc" />

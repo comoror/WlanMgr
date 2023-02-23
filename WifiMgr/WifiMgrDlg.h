@@ -11,7 +11,6 @@ class CWifiMgrDlg : public CDialogEx
 {
 // 构造
 public:
-	static void OnNotificationCallback(PVOID pNotifyData, PVOID pContext);
 	static void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
 	static void Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	static void Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity);
@@ -30,13 +29,15 @@ public:
 	void CheckWlanAPI();
 
 	CString m_strSsidSelected;
+	CString m_strProfileSelected;
+	BOOL	m_bRefreshBySig;
 
 // 对话框数据
 #ifdef AFX_DESIGN_TIME
 	enum { IDD = IDD_WIFIMGR_DIALOG };
 #endif
 
-	protected:
+protected:
 	virtual void DoDataExchange(CDataExchange* pDX);	// DDX/DDV 支持
 
 
@@ -48,7 +49,7 @@ protected:
 	CMenu*	m_popMenu;
 
 	BOOL	m_bCheckAutoScroll;
-	BOOL	m_bRefreshBySig;
+	HANDLE	m_hEventTrace;
 
 	CChannelDlg* m_pDlgChannel;
 

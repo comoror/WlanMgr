@@ -6,23 +6,30 @@
 #include <string>
 #include <mutex>
 
+#define FLAG_WIFI_0		0x00000001    //unknown
+#define FLAG_WIFI_1 	0x00000002
+#define FLAG_WIFI_2		0x00000004
+#define FLAG_WIFI_3		0x00000008
+#define FLAG_WIFI_4		0x00000010
+#define FLAG_WIFI_5		0x00000020
+#define FLAG_WIFI_6		0x00000040
+#define FLAG_WIFI_7		0x00000080
+
 typedef struct _WifiInfo
 {
 	DWORD	index;
 	DWORD	indexIf;
 	GUID	guidIf;
 	DWORD	dwScore;
+	BOOL	bIsCopy;
 
-	WCHAR	wszProfileName[WLAN_MAX_NAME_LENGTH];
-	CHAR	szSSID[DOT11_SSID_MAX_LENGTH + 1];
+	std::string utf8ssid;
 	BOOL	bIsConnected;
-	BOOL	bAutoConnect;
 	BOOL	bHasProfile;
-	BOOL	bNetworkConnectable;
-	BOOL	bSecurityEnabled;
-	ULONG	ulSignalStrength;
+	INT		iAutoConnect;   //0 未知   1 手动   2  自动
+	ULONG	ulSignalQuality;
 
-	CHAR	szProtos[32];
+	DWORD	dwProtoFlags;
 	ULONG	nGeneration;
 	ULONG	nProtos;
 
@@ -33,21 +40,16 @@ typedef struct _WifiInfo
 	ULONG	ulTxRateMbps;
 	ULONG	ulRxRateMbps;
 
-	DOT11_BSS_TYPE			dot11BssType;
-	DOT11_AUTH_ALGORITHM	dot11DefaultAuthAlgorithm;
-	DOT11_CIPHER_ALGORITHM	dot11DefaultCipherAlgorithm;
+	WLAN_AVAILABLE_NETWORK wlanNetwork;
 }WifiInfo, *PWifiInfo;
 
 typedef struct _WifiChannel
 {
 	BOOL	bIsConnected;
-	CHAR	szProto[16];
-	ULONG	ulLinkQuality;
-	LONG	lRssi;
+	DWORD	dwProtoFlags;
 	ULONG	ulFreqIndex;	//2 2.4G, 5 5G, 6  6G
 
-	DOT11_MAC_ADDRESS dot11Bssid;
-	DOT11_PHY_TYPE dot11PhyType;
+	WLAN_BSS_ENTRY wlanBssEntry;
 }WifiChannel, *PWifiChannel;
 
 typedef struct _WifiProfile
@@ -92,19 +94,24 @@ public:
 	DWORD	CheckWlan();
 	DWORD	Reset();
 	DWORD	Rescan();
-	DWORD	Connect(WifiInfo info, CONST WCHAR* pProfileName);
-	DWORD	Connect2(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = FALSE);
-	DWORD	Connect3(WifiInfo info);
+	DWORD	ConnectByProfile(WifiInfo info, CONST WCHAR* pProfileName);
+	DWORD	ConnectByPasscode(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = TRUE);
+	DWORD	ConnectOpenWifi(WifiInfo info, BOOL bAutoConnect = TRUE);
 	DWORD	DisConnect(DWORD dwIndexIf = 0);
 	DWORD   Forget(WCHAR* pwszProfileName);
 
 	BOOL	GetRadioState();
+	int		GetConnectState();
+
 	SIZE_T	UpdateAvailableWifi();
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
+	VOID	UpdateCurrentWifiConnect(WCHAR* pszProfileName);
+	VOID	UpdateConnInfo(GUID guidInf);
+	VOID	UpdateConnectivity(DWORD newConnectivity);
 
 	VOID	SetRadioState(BOOL bState);
 	VOID	SetLastConnected(DOT11_SSID ssid);
-	VOID	SetProfileAuto2Manual(CHAR*	szSSID);
+	VOID	SetProfileAuto2Manual(std::string utf8ssid);
 
 	std::vector<WifiInfo>						GetAvailableWiFi();
 	std::map<DWORD, std::vector<WifiChannel>>	GetWiFiChannels();
@@ -115,11 +122,13 @@ public:
 	GUID	m_guidCurrentInf;
 	GUID	m_guidCurrentConn;
 	DWORD	m_dwConnectivity;
-	CHAR	m_szLastConnSSID[DOT11_SSID_MAX_LENGTH + 1];
+
+	std::string	m_strLastConnSSID;
 
 private:
 	HANDLE	m_wlanHandle;
 	BOOL	m_bRadioState;
+	int		m_iConnectState;	//0 disconnected, 1 localnet, 2 internet
 
 	std::mutex					m_mtxVec;
 	std::vector<WifiProfile>	m_vecProfiles;
@@ -129,7 +138,7 @@ private:
 	BOOL	isConnected(DWORD dwIndexIf = 0);
 	bool	isProfileNameExists(std::wstring wstrProfile);
 
-	bool	getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
+	VOID	getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				PWLAN_AVAILABLE_NETWORK pNetwork,
 				PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
 				DWORD index,

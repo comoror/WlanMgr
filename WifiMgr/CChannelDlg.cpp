@@ -7,6 +7,8 @@
 #include "afxdialogex.h"
 #include "CWifiMgr.h"
 
+extern VOID getWiFiProtosString(__in DWORD dwProtoFlags, __inout CHAR* szProtos, __in SIZE_T sizeBuf);
+
 // CChannelDlg 对话框
 
 IMPLEMENT_DYNAMIC(CChannelDlg, CDialogEx)
@@ -76,13 +78,13 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	CString strCol, strSsid;
 
 	strCol.Format(_T("%d"), row + 1);
-	if (strlen(wifi.szSSID) == 0)
+	if (wifi.utf8ssid.length() == 0)
 	{
 		strSsid = _T("隐藏的网络");
 	}
 	else
 	{
-		strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(wifi.szSSID)).c_str());
+		strSsid.Format(_T("%ws"), util_string::utf8string2wstring(std::string(wifi.utf8ssid)).c_str());
 	}
 	GetDlgItem(IDC_STATIC_INDEX)->SetWindowText(strCol);
 	GetDlgItem(IDC_STATIC_SSID)->SetWindowText(strSsid);
@@ -90,16 +92,22 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	std::vector<WifiChannel> vecChannel = mapChannels[index];
 	m_listChannel.DeleteAllItems();
 
-	CString strIndex, strConnected, strFreq, strQuality, strRssi, strProto;
+	CString strIndex, strConnected, strFreq, strQuality, strRssi, strProtos;
 	int i = 0;
 	for (const auto& channel : vecChannel)
 	{
 		strIndex.Format(_T("%d"), i + 1);
 
 		strConnected.Format(_T("%hs"), channel.bIsConnected ? "True" : "");
-		strQuality.Format(_T("%d"), channel.ulLinkQuality);
-		strRssi.Format(_T("%d dBm"), channel.lRssi);
-		strProto.Format(_T("%hs"), channel.szProto);
+		strQuality.Format(_T("%d"), channel.wlanBssEntry.uLinkQuality);
+		strRssi.Format(_T("%d dBm"), channel.wlanBssEntry.lRssi);
+
+		if (channel.dwProtoFlags)
+		{
+			CHAR szProtos[64] = { 0 };
+			getWiFiProtosString(channel.dwProtoFlags, szProtos, 64);
+			strProtos.Format(_T("WiFi %hs"), szProtos);
+		}
 
 		switch (channel.ulFreqIndex)
 		{
@@ -116,7 +124,7 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 
 		for (int m = 0; m < 6; m++)
 		{
-			strTemp.Format(_T("%02X"), channel.dot11Bssid[m]);
+			strTemp.Format(_T("%02X"), channel.wlanBssEntry.dot11Bssid[m]);
 			strMAC += strTemp;
 			if (m < 5)
 			{
@@ -130,7 +138,7 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		m_listChannel.SetItemText(i, j++, strConnected);
 		m_listChannel.SetItemText(i, j++, strQuality);
 		m_listChannel.SetItemText(i, j++, strRssi);
-		m_listChannel.SetItemText(i, j++, strProto);
+		m_listChannel.SetItemText(i, j++, strProtos);
 		m_listChannel.SetItemText(i, j++, strFreq);
 		m_listChannel.SetItemText(i, j++, strMAC);
 		i++;
