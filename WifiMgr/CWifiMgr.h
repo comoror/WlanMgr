@@ -105,9 +105,8 @@ public:
 
 	SIZE_T	UpdateAvailableWifi();
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
-	VOID	UpdateCurrentWifiConnect(WCHAR* pszProfileName);
-	VOID	UpdateConnInfo(GUID guidInf);
-	VOID	UpdateConnectivity(DWORD newConnectivity);
+	VOID	UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName);
+	VOID	UpdateConnectivity();
 
 	VOID	SetRadioState(BOOL bState);
 	VOID	SetLastConnected(DOT11_SSID ssid);
@@ -144,5 +143,7 @@ private:
 				DWORD index,
 				PWifiInfo info);
 	DWORD	getScore(CONST WifiInfo& info);
+
+	PWLAN_CONNECTION_ATTRIBUTES getConnectionAttr();
 };
 

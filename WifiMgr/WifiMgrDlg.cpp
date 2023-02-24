@@ -33,7 +33,8 @@ extern "C"
 
 CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 
-static std::mutex g_mtxLog;
+std::mutex g_mtxLog;
+std::mutex g_mtxList;
 
 extern const char* notifyInfoACM[];
 extern const char* notifyInfoMSM[];
@@ -63,9 +64,6 @@ const char* notifyInfoAuth[] = {
 DWORD g_nRecoveryCount = 0;
 bool g_bWiFiRecoveryEnabled = false;
 
-VOID WR_CheckInternet(GUID guidIf);
-VOID WR_DoRecovery(int iReason);
-
 static CNetMon& InstanceOfNetworkMonitor()
 {
 	static CNetMon instance;
@@ -90,20 +88,22 @@ void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD Notif
 
 void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
 {
-	std::thread([=] {
-		if (connectionId == CWifiMgr::getInstance().m_guidCurrentConn)
-		{
-			CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
-			CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
-		}
-		}).detach();
+	//std::thread([=] {
+	//	if (connectionId == CWifiMgr::getInstance().m_guidCurrentConn)
+	//	{
+	//		CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
+	//		CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
 
-		SYSTEMTIME ct;
-		GetLocalTime(&ct);
+	//		CWifiMgr::getInstance().UpdateConnectivity();
+	//	}
+	//	}).detach();
 
-		g_mtxLog.lock();
-		m_pThis->WriteLog2(ct, connectionId, newConnectivity);
-		g_mtxLog.unlock();
+	SYSTEMTIME ct;
+	GetLocalTime(&ct);
+
+	g_mtxLog.lock();
+	m_pThis->WriteLog2(ct, connectionId, newConnectivity);
+	g_mtxLog.unlock();
 }
 
 void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
@@ -410,6 +410,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.SetExtendedStyle(m_listWifi.GetExtendedStyle() | LVS_EX_GRIDLINES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
 	int i = 0;
 	m_listWifi.InsertColumn(i++, L"序号", LVCFMT_CENTER, 80);
+	m_listWifi.InsertColumn(i++, L"索引", LVCFMT_CENTER, 0);
 	m_listWifi.InsertColumn(i++, L"SSID", LVCFMT_LEFT, 200);
 	m_listWifi.InsertColumn(i++, L"HasProfile", LVCFMT_CENTER, 110);
 	m_listWifi.InsertColumn(i++, L"配置文件", LVCFMT_LEFT, 200);
@@ -658,11 +659,6 @@ void CWifiMgrDlg::OnBnClickedButtonDisconnect()
 BOOL CWifiMgrDlg::DestroyWindow()
 {
 	// TODO: 在此添加专用代码和/或调用基类
-	m_pDlgChannel->CloseWindow();
-	m_pDlgChannel->DestroyWindow();
-	delete m_pDlgChannel;
-	m_pDlgChannel = NULL;
-
 	InstanceOfNetworkMonitor().UnRegisteCallback();
 
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, false, NULL);
@@ -671,6 +667,18 @@ BOOL CWifiMgrDlg::DestroyWindow()
 	{
 		CloseHandle(m_hEventTrace);
 	}
+
+	g_mtxLog.lock();
+	g_mtxLog.unlock();
+
+	g_mtxList.lock();
+	g_mtxList.unlock();
+
+	m_pDlgChannel->CloseWindow();
+	m_pDlgChannel->DestroyWindow();
+	delete m_pDlgChannel;
+	m_pDlgChannel = NULL;
+
 	return CDialogEx::DestroyWindow();
 }
 
@@ -1002,7 +1010,7 @@ VOID getWiFiProtosString(__in DWORD dwProtoFlags, __inout CHAR* szBuf, __in SIZE
 void CWifiMgrDlg::RefreshWifiList()
 {
 	int i = 0;
-	CString strIndex, strSsid, strSignal, strConnected, 
+	CString strIndex, strKey, strSsid, strSignal, strConnected, 
 		strAutoConn, strHasProfile, strSecurity, strProtoCount, strProtos, 
 		strChannels, strAuth, strCipher;
 
@@ -1018,6 +1026,7 @@ void CWifiMgrDlg::RefreshWifiList()
 		CString strTxRate, strRxRate;
 
 		strIndex.Format(_T("%d"), i + 1);
+		strKey.Format(_T("%d"), info.index);
 		if (info.utf8ssid.length() == 0)
 		{
 			strSsid = _T("隐藏的网络");
@@ -1084,6 +1093,7 @@ void CWifiMgrDlg::RefreshWifiList()
 
 		int j = 1;
 		m_listWifi.InsertItem(i, strIndex);
+		m_listWifi.SetItemText(i, j++, strKey);
 		m_listWifi.SetItemText(i, j++, strSsid);
 		m_listWifi.SetItemText(i, j++, strHasProfile);
 		m_listWifi.SetItemText(i, j++, info.wlanNetwork.strProfileName);
@@ -1105,6 +1115,7 @@ void CWifiMgrDlg::RefreshWifiList()
 
 		if ((m_strSsidSelected == strSsid) && (m_strProfileSelected.Compare(info.wlanNetwork.strProfileName) == 0))
 		{
+			m_listWifi.SetFocus();
 			m_listWifi.SetSelectionMark(i);
 		}
 
@@ -1117,7 +1128,10 @@ void CWifiMgrDlg::RefreshWifiList()
 	{
 		index = 0;
 	}
-	m_pDlgChannel->SetChannelInfo(index);
+
+	CString strMapKey;
+	strMapKey = m_listWifi.GetItemText(index, 2);
+	m_pDlgChannel->SetChannelInfo(_wtoi(strMapKey));
 }
 
 
@@ -1168,10 +1182,10 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 		COLORREF clrNewTextColor, clrNewBkColor;
 		int  nItem = static_cast<int>(pLVCD->nmcd.dwItemSpec);
 
-		if (pLVCD->iSubItem == 8)
+		if (pLVCD->iSubItem == 9)
 		{
 			CString strTemp;
-			strTemp = m_listWifi.GetItemText(nItem, 8);
+			strTemp = m_listWifi.GetItemText(nItem, 9);
 			if (strTemp == _T("False"))
 			{
 				clrNewTextColor = RGB(0, 0, 0);		//Set the text 
@@ -1229,8 +1243,8 @@ void CWifiMgrDlg::OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult)
 			if (m_pDlgChannel)
 				m_pDlgChannel->SetChannelInfo(nItem);
 
-			m_strSsidSelected = m_listWifi.GetItemText(nItem, 1);
-			m_strProfileSelected = m_listWifi.GetItemText(nItem, 3);
+			m_strSsidSelected = m_listWifi.GetItemText(nItem, 2);
+			m_strProfileSelected = m_listWifi.GetItemText(nItem, 4);
 		}
 	}
 
@@ -1447,6 +1461,7 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	ConnInfo info = WR_GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
 	CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
 	CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
+	CWifiMgr::getInstance().UpdateConnectivity();
 
 	GetDlgItem(IDC_STATIC_CONN_GUID)->
 		SetWindowText(util_string::string2wstring(
@@ -1459,6 +1474,7 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	str.Format(_T("%d"), g_nRecoveryCount);
 	GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
 
+	str.Empty();
 	DWORD newConnectivity = CWifiMgr::getInstance().m_dwConnectivity;
 	if (newConnectivity == 0)
 	{

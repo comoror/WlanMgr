@@ -86,7 +86,7 @@ static const char* notifyInfoAuth[] = {
 extern DWORD g_nRecoveryCount;
 extern bool g_bWiFiRecoveryEnabled;
 
-static std::mutex g_mtxList;
+extern std::mutex g_mtxList;
 
 static std::string	g_strConnectingSSID;
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
@@ -213,14 +213,14 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 						//recovery count increase
 						g_nRecoveryCount++;
+						g_bDoingRecovery = false;
 					}
 
-					g_bDoingRecovery = false;
 					g_iCloseReason = CLOSE_REASON::initial;
 					//vecFailedWifi.clear();
 					DumpReason(FALSE, g_iCloseReason);
 
-					CWifiMgr::getInstance().UpdateCurrentWifiConnect(pConnData->strProfileName);
+					CWifiMgr::getInstance().UpdateCurrentWifiConnect(pConnData->dot11Ssid, pConnData->strProfileName);
 				}
 				else
 				{
@@ -229,6 +229,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					if (g_bDoingRecovery)
 					{
 						DBG_INFO("recovery-fail !!!!!");						
+						g_bDoingRecovery = false;
 					}
 				}
 			}

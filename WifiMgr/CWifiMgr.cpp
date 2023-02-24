@@ -256,6 +256,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 	else
 	{
 		DWORD index = 0;
+		std::vector<WifiInfo> vecWifis;
 
 		for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
 		{
@@ -267,46 +268,27 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 
 			// variables used for WlanQueryInterfaces for opcode = wlan_intf_opcode_current_connection
 			PWLAN_CONNECTION_ATTRIBUTES pConnectInfo = NULL;
-			DWORD connectInfoSize = sizeof(WLAN_CONNECTION_ATTRIBUTES);
-			WLAN_OPCODE_VALUE_TYPE opCode = wlan_opcode_value_type_invalid;
 
 			// If interface state is connected, call WlanQueryInterface
 			// to get current connection attributes
 			if (pIfInfo->isState == wlan_interface_state_connected)
 			{
 				m_bIsConnected = TRUE;
-				if (m_guidCurrentConn == GUID_NULL)
-				{
-					UpdateConnInfo(pIfInfo->InterfaceGuid);
-				}
 
-				dwResult = WlanQueryInterface(m_wlanHandle,
-					&pIfInfo->InterfaceGuid,
-					wlan_intf_opcode_current_connection,
-					NULL,
-					&connectInfoSize,
-					(PVOID*)&pConnectInfo,
-					&opCode);
+				ConnInfo info = WR_GetConnInfo(m_guidCurrentInf);
+				m_guidCurrentConn = info.guidConn;
+				m_dwConnectivity = info.dwConnectivity;
 
-				if (dwResult != ERROR_SUCCESS)
-				{
-					DBG_ERROR("WlanQueryInterface() fail: %d.", dwResult);
-				}
-				else
-				{	
-					CHAR szMAC[MAX_PATH] = { 0 };
-					sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pConnectInfo->wlanAssociationAttributes.dot11Bssid[0]
-						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[1]
-						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[2]
-						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[3]
-						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[4]
-						, pConnectInfo->wlanAssociationAttributes.dot11Bssid[5]);
+				UpdateConnectivity();
 
-					DBG_TRACE("current interface connected.");
-					DBG_TRACE("wlanAssociationAttributes.dot11Bssid: %hs", szMAC);
-					DBG_TRACE("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectInfo->wlanAssociationAttributes.ulTxRate);
-					DBG_TRACE("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectInfo->wlanAssociationAttributes.ulRxRate);
-				}
+				pConnectInfo = getConnectionAttr();
+			}
+			else
+			{
+				m_guidCurrentConn = GUID_NULL;
+				m_dwConnectivity = 0;
+
+				UpdateConnectivity();
 			}
 
 			PWLAN_PROFILE_INFO_LIST pProfileList = NULL;
@@ -451,7 +433,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 				info.index = index;
 				info.dwScore = getScore(info);
 
-				for (WifiInfo& wifi : m_vecAvailableWifi)
+				for (WifiInfo& wifi : vecWifis)
 				{
 					if (wifi.utf8ssid == utf8ssid)
 					{
@@ -483,7 +465,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 							//ASSERT(!(wifi.wlanNetwork.uNumberOfBssids != pNetwork->uNumberOfBssids));//DBG_INFO("uNumberOfBssids");
 							ASSERT(!(wifi.wlanNetwork.wlanNotConnectableReason != pNetwork->wlanNotConnectableReason));//DBG_INFO("wlanNotConnectableReason");
 
-							if (wifi.wlanNetwork.wlanSignalQuality != pNetwork->wlanSignalQuality)	DBG_INFO("wlanSignalQuality");
+							//if (wifi.wlanNetwork.wlanSignalQuality != pNetwork->wlanSignalQuality)	DBG_INFO("wlanSignalQuality");
 							ASSERT(wifi.wlanNetwork.dwFlags != pNetwork->dwFlags);	//DBG_INFO("dwFlags");
 							ASSERT(wcscmp(wifi.wlanNetwork.strProfileName, pNetwork->strProfileName));	//DBG_INFO("strProfileName");
 
@@ -522,7 +504,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 					}
 				}
 
-				m_vecAvailableWifi.push_back(info);
+				vecWifis.push_back(info);
 				index++;
 			}
 
@@ -538,6 +520,14 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 			}
 
 			break;  //only care interface 0
+		}
+
+		for (auto wifi : vecWifis)
+		{
+			if (!wifi.bIsCopy)
+			{
+				m_vecAvailableWifi.push_back(wifi);
+			}
 		}
 
 		std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
@@ -570,22 +560,124 @@ VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 }
 
-VOID CWifiMgr::UpdateCurrentWifiConnect(WCHAR* pszProfileName)
+PWLAN_CONNECTION_ATTRIBUTES CWifiMgr::getConnectionAttr()
+{
+	DWORD dwResult = 0;
+
+	// variables used for WlanQueryInterfaces for opcode = wlan_intf_opcode_current_connection
+	PWLAN_CONNECTION_ATTRIBUTES pConnectAttr = NULL;
+	DWORD connectInfoSize = sizeof(WLAN_CONNECTION_ATTRIBUTES);
+	WLAN_OPCODE_VALUE_TYPE opCode = wlan_opcode_value_type_invalid;
+
+	dwResult = WlanQueryInterface(m_wlanHandle,
+		&m_guidCurrentInf,
+		wlan_intf_opcode_current_connection,
+		NULL,
+		&connectInfoSize,
+		(PVOID*)&pConnectAttr,
+		&opCode);
+
+	if (dwResult != ERROR_SUCCESS)
+	{
+		DBG_ERROR("WlanQueryInterface() fail: %d.", dwResult);
+	}
+	else
+	{
+		CHAR szMAC[MAX_PATH] = { 0 };
+		sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pConnectAttr->wlanAssociationAttributes.dot11Bssid[0]
+			, pConnectAttr->wlanAssociationAttributes.dot11Bssid[1]
+			, pConnectAttr->wlanAssociationAttributes.dot11Bssid[2]
+			, pConnectAttr->wlanAssociationAttributes.dot11Bssid[3]
+			, pConnectAttr->wlanAssociationAttributes.dot11Bssid[4]
+			, pConnectAttr->wlanAssociationAttributes.dot11Bssid[5]);
+
+		DBG_TRACE("current interface connected.");
+		DBG_TRACE("wlanAssociationAttributes.dot11Bssid: %hs", szMAC);
+		DBG_TRACE("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectAttr->wlanAssociationAttributes.ulTxRate);
+		DBG_TRACE("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectAttr->wlanAssociationAttributes.ulRxRate);
+	}
+
+	return pConnectAttr;
+}
+
+VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName)
 {
 	std::lock_guard<std::mutex> guard(m_mtxVec);
 
-	//std::string utf8ssid = std::string((char*)dot11Ssid.ucSSID, dot11Ssid.uSSIDLength);
+	std::string utf8ssid = std::string((char*)dot11Ssid.ucSSID, dot11Ssid.uSSIDLength);
 
-	for (WifiInfo& wifi : m_vecAvailableWifi)
+	PWLAN_CONNECTION_ATTRIBUTES pConnAttr = getConnectionAttr();
+
+	for (auto& wifi : m_vecAvailableWifi)
 	{
-		if (wcscmp(wifi.wlanNetwork.strProfileName, pszProfileName) == 0)
+		if (wifi.bIsConnected)
 		{
-			wifi.bIsConnected = TRUE;
+			wifi.bIsConnected = FALSE;
+			wifi.ulTxRateMbps = 0;
+			wifi.ulRxRateMbps = 0;
+
+			wifi.ulFreqIndex = m_mapChannels[wifi.index][0].wlanBssEntry.ulChCenterFrequency / 1000000;
+			wifi.ulLinkQuality = m_mapChannels[wifi.index][0].wlanBssEntry.uLinkQuality;
+			wifi.lRssi = m_mapChannels[wifi.index][0].wlanBssEntry.lRssi;
+
+			for (auto& channel : m_mapChannels[wifi.index])
+			{
+				if (channel.bIsConnected)
+				{
+					channel.bIsConnected = FALSE;
+					break;
+				}
+			}
 		}
 		else
 		{
-			wifi.bIsConnected = FALSE;
+			if (wifi.bHasProfile)
+			{
+				if (wcscmp(wifi.wlanNetwork.strProfileName, pszProfileName) == 0)
+				{
+					wifi.bIsConnected = TRUE;
+				}
+			}
+			else
+			{
+				if (utf8ssid == wifi.utf8ssid)
+				{
+					wifi.bIsConnected = TRUE;
+				}
+			}
+
+			if (wifi.bIsConnected)
+			{
+				if (pConnAttr == NULL)
+				{
+					break;
+				}
+
+				wifi.ulTxRateMbps = pConnAttr->wlanAssociationAttributes.ulTxRate / 1000;
+				wifi.ulRxRateMbps = pConnAttr->wlanAssociationAttributes.ulRxRate / 1000;
+
+				for (auto& channel : m_mapChannels[wifi.index])
+				{
+					if (memcmp(pConnAttr->wlanAssociationAttributes.dot11Bssid,
+						channel.wlanBssEntry.dot11Bssid,
+						sizeof(DOT11_MAC_ADDRESS)) == 0)
+					{
+						channel.bIsConnected = TRUE;
+
+						wifi.ulFreqIndex = channel.wlanBssEntry.ulChCenterFrequency / 1000000;
+						wifi.ulLinkQuality = channel.wlanBssEntry.uLinkQuality;
+						wifi.lRssi = channel.wlanBssEntry.lRssi;
+						break;
+					}
+				}
+			}
 		}
+	}
+
+	if (pConnAttr != NULL) 
+	{
+		WlanFreeMemory(pConnAttr);
+		pConnAttr = NULL;
 	}
 }
 
@@ -660,6 +752,7 @@ VOID CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 		ULONG ulMaxFreqIndex = 0;
 		ULONG uMaxLinkQuality = 0;
 		LONG lMaxRssi = 0;
+		BOOL bIsConnectedFound = FALSE;
 
 		for (DWORD n = 0; n < pBssList->dwNumberOfItems; n++)
 		{
@@ -704,14 +797,14 @@ VOID CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				lMaxRssi = pBssEntry->lRssi;
 			}
 
-			BOOL bIsChannelConnected = FALSE;
-			if (pConnectInfo)
+			if (!bIsConnectedFound && pConnectInfo)
 			{
 				if (memcmp(pConnectInfo->wlanAssociationAttributes.dot11Bssid,
 					pBssEntry->dot11Bssid,
 					sizeof(DOT11_MAC_ADDRESS)) == 0)
 				{
-					bIsChannelConnected = TRUE;
+					bIsConnectedFound = TRUE;
+					channel.bIsConnected = TRUE;
 
 					DBG_TRACE("!!!find %ws connected!!!", util_string::utf8string2wstring(info->utf8ssid).c_str());
 
@@ -721,15 +814,14 @@ VOID CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				}
 			}
 
-			if (!bIsChannelConnected)
-			{
-				info->ulFreqIndex = ulMaxFreqIndex;
-				info->ulLinkQuality = uMaxLinkQuality;
-				info->lRssi = lMaxRssi;
-			}
-			channel.bIsConnected = bIsChannelConnected;
-
 			vecChannel.push_back(channel);
+		}
+
+		if (!bIsConnectedFound)
+		{
+			info->ulFreqIndex = ulMaxFreqIndex;
+			info->ulLinkQuality = uMaxLinkQuality;
+			info->lRssi = lMaxRssi;
 		}
 
 		std::sort(vecChannel.begin(), vecChannel.end(), compareFuncChannel);
@@ -1157,21 +1249,14 @@ VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
 	m_strLastConnSSID = std::string((char*)ssid.ucSSID, ssid.uSSIDLength);
 }
 
-VOID CWifiMgr::UpdateConnInfo(GUID guidInf)
+VOID CWifiMgr::UpdateConnectivity()
 {
-	ConnInfo info = WR_GetConnInfo(guidInf);
-	m_guidCurrentConn = info.guidConn;
-	UpdateConnectivity(info.dwConnectivity);
-}
-
-VOID CWifiMgr::UpdateConnectivity(DWORD newConnectivity)
-{
-	if (newConnectivity == 0)
+	if (m_dwConnectivity == 0)
 	{
 		m_iConnectState = 0;
 	}
-	else if ((newConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
-		(newConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
+	else if ((m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
+		(m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
 	{
 		m_iConnectState = 2;
 	}
