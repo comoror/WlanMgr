@@ -4,11 +4,10 @@
 #include <sstream>
 #include <iomanip>
 #include <netlistmgr.h>
+#include "Util_NetMgr.h"
 #include "CWifiMgr.h"
 
 #pragma comment(lib, "Wlanapi.lib")
-
-extern ConnInfo WR_GetConnInfo(GUID guidIf);
 
 CWifiMgr::CWifiMgr():
 	m_bRadioState(TRUE),
@@ -275,7 +274,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 			{
 				m_bIsConnected = TRUE;
 
-				ConnInfo info = WR_GetConnInfo(m_guidCurrentInf);
+				ConnInfo info = Util_NetMgr::GetConnInfo(m_guidCurrentInf);
 				m_guidCurrentConn = info.guidConn;
 				m_dwConnectivity = info.dwConnectivity;
 

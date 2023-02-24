@@ -193,6 +193,7 @@
     <ClInclude Include="pch.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="targetver.h" />
+    <ClInclude Include="Util_NetMgr.h" />
     <ClInclude Include="util_string.h" />
     <ClInclude Include="WifiMgr.h" />
     <ClInclude Include="WifiMgrDlg.h" />
@@ -210,6 +211,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="Util_NetMgr.cpp" />
     <ClCompile Include="util_string.cpp" />
     <ClCompile Include="WifiMgr.cpp" />
     <ClCompile Include="WifiMgrDlg.cpp" />

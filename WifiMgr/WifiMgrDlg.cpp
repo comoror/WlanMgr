@@ -7,9 +7,11 @@
 #include "WifiMgr.h"
 #include "WifiMgrDlg.h"
 #include "afxdialogex.h"
+#include "CWifiAuthDlg.h"
+
 #include "CWifiMgr.h"
 #include "CNetMon.h"
-#include "CWifiAuthDlg.h"
+#include "Util_NetMgr.h"
 #include "WlanManager.h"
 
 #include <thread>
@@ -114,181 +116,6 @@ void CWifiMgrDlg::Dump3(BOOL bIsRecovery, int iStepOrReason)
 	g_mtxLog.lock();
 	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
 	g_mtxLog.unlock();
-}
-
-GUID WR_GetConnectionGUID(GUID guidIf)
-{
-	HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
-	if (FAILED(hr))
-	{
-		DBG_ERROR("CoInitializeEx fail: 0x%08x", hr);
-		return GUID_NULL;
-	}
-	CComPtr<INetworkListManager> _pNLM = NULL;
-	CComPtr<IEnumNetworkConnections> _pNetworkConns = NULL;
-	GUID guidConn = GUID_NULL;
-
-	do
-	{
-		hr = CoCreateInstance(CLSID_NetworkListManager, NULL, CLSCTX_ALL, IID_INetworkListManager, (LPVOID*)&_pNLM);
-		if (FAILED(hr))
-		{
-			DBG_ERROR("CoCreateInstance fail: 0x%08x", hr);
-			break;
-		}
-
-		hr = _pNLM->GetNetworkConnections(&_pNetworkConns);
-		if (FAILED(hr))
-		{
-			break;
-		}
-
-		ULONG count = 0;
-		while (1)
-		{
-			CComPtr<INetworkConnection> _pNetworkConn = NULL;
-			hr = _pNetworkConns->Next(1, &_pNetworkConn, &count);
-			if (hr != S_OK)
-			{
-				break;
-			}
-
-			GUID infGUID;
-			hr = _pNetworkConn->GetAdapterId(&infGUID);
-			if (hr == S_OK && infGUID == guidIf)
-			{
-				hr = _pNetworkConn->GetConnectionId(&guidConn);
-				if (hr == S_OK)
-				{
-					DBG_INFO("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
-				}
-			}
-		}
-
-	} while (FALSE);
-
-	if (_pNetworkConns)
-	{
-		_pNetworkConns.Release();
-		_pNetworkConns = NULL;
-	}
-
-	if (_pNLM)
-	{
-		_pNLM.Release();
-		_pNLM = NULL;
-	}
-
-	CoUninitialize();		//COM清理，必须
-
-	return guidConn;
-}
-
-ConnInfo WR_GetConnInfo(GUID guidIf)
-{
-	ConnInfo info = { 0 };
-	info.guidInf = guidIf;
-
-	HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
-	if (FAILED(hr))
-	{
-		DBG_ERROR("CoInitializeEx fail: 0x%08x", hr);
-		return info;
-	}
-	CComPtr<INetworkListManager> _pNLM = NULL;
-	CComPtr<IEnumNetworkConnections> _pNetworkConns = NULL;
-	NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY::NLM_CONNECTIVITY_DISCONNECTED;
-	GUID	guidConn = GUID_NULL;
-	do
-	{
-		hr = CoCreateInstance(CLSID_NetworkListManager, NULL, CLSCTX_ALL, IID_INetworkListManager, (LPVOID*)&_pNLM);
-		if (FAILED(hr))
-		{
-			DBG_ERROR("CoCreateInstance fail: 0x%08x", hr);
-			break;
-		}
-
-		hr = _pNLM->GetNetworkConnections(&_pNetworkConns);
-		if (FAILED(hr))
-		{
-			break;
-		}
-
-		ULONG count = 0;
-		while (1)
-		{
-			CComPtr<INetworkConnection> _pNetworkConn = NULL;
-			hr = _pNetworkConns->Next(1, &_pNetworkConn, &count);
-			if (hr != S_OK)
-			{
-				break;
-			}
-
-			GUID infGUID;
-			hr = _pNetworkConn->GetAdapterId(&infGUID);
-			if (hr == S_OK && infGUID == guidIf)
-			{
-				hr = _pNetworkConn->GetConnectivity(&connectivity);
-				if (hr == S_OK)
-				{
-					DBG_TRACE("Connectivity: %d", connectivity);
-				}
-
-				hr = _pNetworkConn->GetConnectionId(&guidConn);
-				if (hr == S_OK)
-				{
-					DBG_TRACE("ConnectionId: %hs\n", util_string::guid_to_string(guidConn).c_str());
-				}
-			}
-		}
-
-	} while (FALSE);
-
-	if (_pNetworkConns)
-	{
-		_pNetworkConns.Release();
-		_pNetworkConns = NULL;
-	}
-
-	if (_pNLM)
-	{
-		_pNLM.Release();
-		_pNLM = NULL;
-	}
-
-	CoUninitialize();		//COM清理，必须
-
-	info.dwConnectivity = connectivity;
-	info.guidConn = guidConn;
-
-	return info;
-}
-
-VOID WR_CheckInternet(GUID guidIf)
-{
-	DWORD count = 0;
-	if (guidIf == CWifiMgr::getInstance().m_guidCurrentInf)
-	{
-		do
-		{
-			ConnInfo info = WR_GetConnInfo(guidIf);
-			CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
-			CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
-
-			if ((CWifiMgr::getInstance().m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
-				(CWifiMgr::getInstance().m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
-			{
-				DBG_INFO("interface guid %hs has internet", util_string::guid_to_string(guidIf).c_str());
-			}
-			else
-			{
-				DBG_INFO("interface guid %hs has no internet", util_string::guid_to_string(guidIf).c_str());
-			}
-			Sleep(1000);
-
-		} while (count++ < 6);
-
-	}
 }
 
 // 用于应用程序“关于”菜单项的 CAboutDlg 对话框
@@ -1458,7 +1285,7 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
-	ConnInfo info = WR_GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
+	ConnInfo info = Util_NetMgr::GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
 	CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
 	CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
 	CWifiMgr::getInstance().UpdateConnectivity();

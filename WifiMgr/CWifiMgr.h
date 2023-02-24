@@ -68,13 +68,6 @@ enum class WIFI_STATUS
 	disconnected,
 };
 
-typedef struct _ConnInfo
-{
-	GUID	guidInf;
-	GUID	guidConn;
-	DWORD	dwConnectivity;
-}ConnInfo, * PConnInfo;
-
 class CWifiMgr
 {
 public:
