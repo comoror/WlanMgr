@@ -396,30 +396,9 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 					}
 				}
 
+				if(info.bHasProfile)
 				{
-					PWCHAR pXmlContent = NULL;
-					if (ERROR_SUCCESS == (dwResult = WlanGetProfile(m_wlanHandle,
-						&pIfInfo->InterfaceGuid, pNetwork->strProfileName, NULL, &pXmlContent, NULL, NULL)))
-					{
-						std::wstring cstrXml(pXmlContent);
-
-						size_t npos = std::wstring::npos;
-						npos = cstrXml.find(L"<connectionMode>manual</connectionMode>");
-						if (npos != std::wstring::npos)
-						{
-							info.iAutoConnect = 1;
-						}
-						npos = cstrXml.find(L"<connectionMode>auto</connectionMode>");
-						if (npos != std::wstring::npos)
-						{
-							info.iAutoConnect = 2;
-						}
-					}
-					if (pXmlContent)
-					{
-						WlanFreeMemory(pXmlContent);
-						pXmlContent = NULL;
-					}
+					info.iAutoConnect = getConnectType(pNetwork->strProfileName);
 
 					if (!m_bHasAutoWifi && (info.iAutoConnect == 2))
 					{
@@ -451,22 +430,6 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 									continue;
 								}
 							}
-
-							ASSERT(!(wifi.wlanNetwork.bMorePhyTypes != pNetwork->bMorePhyTypes));//DBG_INFO("bMorePhyTypes");
-							ASSERT(!(wifi.wlanNetwork.bNetworkConnectable != pNetwork->bNetworkConnectable));//DBG_INFO("bNetworkConnectable");
-							ASSERT(!(wifi.wlanNetwork.bSecurityEnabled != pNetwork->bSecurityEnabled));//DBG_INFO("bSecurityEnabled");
-							ASSERT(!(wifi.wlanNetwork.dot11BssType != pNetwork->dot11BssType));//DBG_INFO("dot11BssType");
-							ASSERT(!(wifi.wlanNetwork.dot11DefaultAuthAlgorithm != pNetwork->dot11DefaultAuthAlgorithm));//DBG_INFO("dot11DefaultAuthAlgorithm");
-							ASSERT(!(wifi.wlanNetwork.dot11DefaultCipherAlgorithm != pNetwork->dot11DefaultCipherAlgorithm));//DBG_INFO("dot11DefaultCipherAlgorithm");
-							//ASSERT(!(memcmp(&wifi.wlanNetwork.dot11PhyTypes, &pNetwork->dot11PhyTypes, sizeof(DOT11_PHY_TYPE) * 8)));//DBG_INFO("dot11PhyTypes");
-							ASSERT(!(memcmp(&wifi.wlanNetwork.dot11Ssid, &pNetwork->dot11Ssid, sizeof(DOT11_SSID))));//DBG_INFO("dot11Ssid");
-							ASSERT(!(wifi.wlanNetwork.dwReserved != pNetwork->dwReserved));//DBG_INFO("dwReserved");
-							//ASSERT(!(wifi.wlanNetwork.uNumberOfBssids != pNetwork->uNumberOfBssids));//DBG_INFO("uNumberOfBssids");
-							ASSERT(!(wifi.wlanNetwork.wlanNotConnectableReason != pNetwork->wlanNotConnectableReason));//DBG_INFO("wlanNotConnectableReason");
-
-							//if (wifi.wlanNetwork.wlanSignalQuality != pNetwork->wlanSignalQuality)	DBG_INFO("wlanSignalQuality");
-							ASSERT(wifi.wlanNetwork.dwFlags != pNetwork->dwFlags);	//DBG_INFO("dwFlags");
-							ASSERT(wcscmp(wifi.wlanNetwork.strProfileName, pNetwork->strProfileName));	//DBG_INFO("strProfileName");
 
 							if (wifi.wlanNetwork.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED)
 							{
@@ -607,6 +570,8 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 
 	PWLAN_CONNECTION_ATTRIBUTES pConnAttr = getConnectionAttr();
 
+	bool bFoundOld = false;
+	bool bFoundNew = false;
 	for (auto& wifi : m_vecAvailableWifi)
 	{
 		if (wifi.bIsConnected)
@@ -627,6 +592,10 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 					break;
 				}
 			}
+
+			wifi.dwScore = getScore(wifi);
+
+			bFoundOld = true;
 		}
 		else
 		{
@@ -641,6 +610,10 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 			{
 				if (utf8ssid == wifi.utf8ssid)
 				{
+					wifi.bHasProfile = TRUE;
+					wifi.iAutoConnect = getConnectType(pszProfileName);
+					wcscpy_s(wifi.wlanNetwork.strProfileName, pszProfileName);
+
 					wifi.bIsConnected = TRUE;
 				}
 			}
@@ -669,7 +642,16 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 						break;
 					}
 				}
+
+				wifi.dwScore = getScore(wifi);
+
+				bFoundNew = true;
 			}
+		}
+
+		if (bFoundOld && bFoundNew)
+		{
+			break;
 		}
 	}
 
@@ -678,6 +660,8 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 		WlanFreeMemory(pConnAttr);
 		pConnAttr = NULL;
 	}
+
+	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
 }
 
 std::map<DWORD, std::vector<WifiChannel>> CWifiMgr::GetWiFiChannels()
@@ -843,6 +827,38 @@ DWORD CWifiMgr::getScore(const WifiInfo& info)
 	dwScore += info.nGeneration;					//6%
 
 	return dwScore;
+}
+
+int CWifiMgr::getConnectType(WCHAR* pszProfileName)
+{
+	int iAutoConnect = 0;
+	DWORD dwResult = 0;
+	PWCHAR pXmlContent = NULL;
+
+	if (ERROR_SUCCESS == (dwResult = WlanGetProfile(m_wlanHandle,
+		&m_guidCurrentInf, pszProfileName, NULL, &pXmlContent, NULL, NULL)))
+	{
+		std::wstring cstrXml(pXmlContent);
+
+		size_t npos = std::wstring::npos;
+		npos = cstrXml.find(L"<connectionMode>manual</connectionMode>");
+		if (npos != std::wstring::npos)
+		{
+			iAutoConnect = 1;
+		}
+		npos = cstrXml.find(L"<connectionMode>auto</connectionMode>");
+		if (npos != std::wstring::npos)
+		{
+			iAutoConnect = 2;
+		}
+	}
+	if (pXmlContent)
+	{
+		WlanFreeMemory(pXmlContent);
+		pXmlContent = NULL;
+	}
+
+	return iAutoConnect;
 }
 
 DWORD CWifiMgr::Rescan()

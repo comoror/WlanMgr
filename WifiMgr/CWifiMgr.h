@@ -26,7 +26,7 @@ typedef struct _WifiInfo
 	std::string utf8ssid;
 	BOOL	bIsConnected;
 	BOOL	bHasProfile;
-	INT		iAutoConnect;   //0 未知   1 手动   2  自动
+	INT		iAutoConnect;   //0 inital   1 manual   2 auto
 	ULONG	ulSignalQuality;
 
 	DWORD	dwProtoFlags;
@@ -136,6 +136,7 @@ private:
 				DWORD index,
 				PWifiInfo info);
 	DWORD	getScore(CONST WifiInfo& info);
+	int		getConnectType(WCHAR* pszProfileName);
 
 	PWLAN_CONNECTION_ATTRIBUTES getConnectionAttr();
 };

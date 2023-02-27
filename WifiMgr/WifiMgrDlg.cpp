@@ -459,6 +459,10 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 	{
 		MessageBox(_T("忘记失败！"), _T("无线管理"));
 	}
+	else
+	{
+		MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
+	}
 }
 
 
@@ -837,6 +841,8 @@ VOID getWiFiProtosString(__in DWORD dwProtoFlags, __inout CHAR* szBuf, __in SIZE
 void CWifiMgrDlg::RefreshWifiList()
 {
 	int i = 0;
+	int indexSelected = 0;
+
 	CString strIndex, strKey, strSsid, strSignal, strConnected, 
 		strAutoConn, strHasProfile, strSecurity, strProtoCount, strProtos, 
 		strChannels, strAuth, strCipher;
@@ -942,23 +948,18 @@ void CWifiMgrDlg::RefreshWifiList()
 
 		if ((m_strSsidSelected == strSsid) && (m_strProfileSelected.Compare(info.wlanNetwork.strProfileName) == 0))
 		{
-			m_listWifi.SetFocus();
-			m_listWifi.SetSelectionMark(i);
+			indexSelected = i;
 		}
 
 		i++;
 	}
 	m_listWifi.SetRedraw(TRUE);
 
-	int index = m_listWifi.GetSelectionMark();
-	if (index == -1)
-	{
-		index = 0;
-	}
+	m_listWifi.SetFocus();      // 获取焦点在列表上面
+	// 设置第i行为选中的状态
+	m_listWifi.SetItemState(indexSelected, LVNI_FOCUSED | LVIS_SELECTED, LVNI_FOCUSED | LVIS_SELECTED);
 
-	CString strMapKey;
-	strMapKey = m_listWifi.GetItemText(index, 2);
-	m_pDlgChannel->SetChannelInfo(_wtoi(strMapKey));
+	m_pDlgChannel->SetChannelInfo(indexSelected);
 }
 
 

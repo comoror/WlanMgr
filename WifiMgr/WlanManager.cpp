@@ -89,6 +89,7 @@ extern bool g_bWiFiRecoveryEnabled;
 extern std::mutex g_mtxList;
 
 static std::string	g_strConnectingSSID;
+static WCHAR		g_wstrConnectingProfile[WLAN_MAX_NAME_LENGTH] = { 0 };
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
 static bool			g_bDoingRecovery = false;
 
@@ -185,6 +186,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			if (pConnData)
 			{
 				g_strConnectingSSID = std::string((char*)pConnData->dot11Ssid.ucSSID, pConnData->dot11Ssid.uSSIDLength);
+				wcscpy_s(g_wstrConnectingProfile, pConnData->strProfileName);
 			}
 		}
 		break;
@@ -192,6 +194,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		{
 			ullTimeConnEnd = GetTickCount64();
 			g_strConnectingSSID = "";
+			memset(g_wstrConnectingProfile, 0, sizeof(g_wstrConnectingProfile));
 
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 
