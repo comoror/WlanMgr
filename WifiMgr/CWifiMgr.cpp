@@ -937,6 +937,13 @@ DWORD CWifiMgr::ConnectByProfile(WifiInfo info, const WCHAR* pProfileName)
 	//wlanConnPara.pDesiredBssidList = NULL;                          // the desired BSSID list is empty
 	wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
 
+	//connecting or connected, quit
+	if (g_wifiStatus == WIFI_STATUS::connecting)
+	{
+		DBG_INFO("wifi is connecting, quit");
+		return -1;
+	}
+
 	DWORD dwRes = 0;
 	if (ERROR_SUCCESS != (dwRes = WlanConnect(m_wlanHandle, &info.guidIf, &wlanConnPara, NULL)))
 	{
@@ -1266,18 +1273,21 @@ VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
 
 VOID CWifiMgr::UpdateConnectivity()
 {
-	if (m_dwConnectivity == 0)
+	/*if (m_dwConnectivity == 0)
 	{
 		m_iConnectState = 0;
 	}
-	else if ((m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
+	else */
+	if ((m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
 		(m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
 	{
-		m_iConnectState = 2;
+		DBG_INFO("has internet");
+		m_iConnectState = 1;
 	}
 	else
 	{
-		m_iConnectState = 1;
+		DBG_INFO("no internet");
+		m_iConnectState = 3;
 	}
 }
 

@@ -234,6 +234,11 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 						DBG_INFO("recovery-fail !!!!!");						
 						g_bDoingRecovery = false;
 					}
+					g_iCloseReason = CLOSE_REASON::connect_fail;
+					DumpReason(FALSE, g_iCloseReason);
+
+					//connect to last wifi
+					std::thread([] {	WR_DoRecovery(g_iCloseReason);	}).detach();
 				}
 			}
 
@@ -331,7 +336,10 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			{
 				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
 
-				std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
+				//if (g_wifiStatus != WIFI_STATUS::connecting)
+				{
+					std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
+				}
 			}
 		}
 	}

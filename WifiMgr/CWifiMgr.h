@@ -120,7 +120,7 @@ public:
 private:
 	HANDLE	m_wlanHandle;
 	BOOL	m_bRadioState;
-	int		m_iConnectState;	//0 disconnected, 1 localnet, 2 internet
+	int		m_iConnectState;	//0 disconnected,  1 connected with internet, 2 connecting, 3 connected no internet
 
 	std::mutex					m_mtxVec;
 	std::vector<WifiProfile>	m_vecProfiles;
