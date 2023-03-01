@@ -95,6 +95,8 @@ void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason);
 
 void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
+	static ULONGLONG ullTimeDisconnected = 0, ullTimeConnStart = 0, ullTimeConnEnd = 0;
+
 	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pNotifyData;
 	if (data == NULL)
 	{
@@ -133,15 +135,17 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		case wlan_notification_acm_disconnecting:
 		{
 			g_wifiStatus = WIFI_STATUS::disconnecting;
+			CWifiMgr::getInstance().m_bIsConnected = FALSE;
 		}
 		break;
 
 		case wlan_notification_acm_disconnected:
 		{
 			WIFI_STATUS lastStatus = g_wifiStatus;
+			ullTimeDisconnected = GetTickCount64();
 
-			CWifiMgr::getInstance().m_bIsConnected = FALSE;
 			g_wifiStatus = WIFI_STATUS::disconnected;
+			CWifiMgr::getInstance().m_bIsConnected = FALSE;
 
 			if (CWifiMgr::getInstance().GetRadioState())
 			{
@@ -168,11 +172,13 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		break;
 		case wlan_notification_acm_connection_start:
 		{
+			ullTimeConnStart = GetTickCount64();
 			g_wifiStatus = WIFI_STATUS::connecting;
 		}
 		break;
 		case wlan_notification_acm_connection_complete:
 		{
+			ullTimeConnEnd = GetTickCount64();
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 
 			if (pConnData)
@@ -185,6 +191,9 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					g_wifiStatus = WIFI_STATUS::connected;
 					CWifiMgr::getInstance().m_bIsConnected = TRUE;
 
+					DBG_INFO("recovery 1 cost: %dms", ullTimeConnEnd - ullTimeConnStart);
+					DBG_INFO("recovery 2 cost: %dms", ullTimeConnEnd - ullTimeDisconnected);
+
 					g_iCloseReason = CLOSE_REASON::initial;
 					//vecFailedWifi.clear();
 					DumpReason(FALSE, g_iCloseReason);
@@ -194,6 +203,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				else
 				{
 					g_wifiStatus = WIFI_STATUS::connected_fail;
+					CWifiMgr::getInstance().m_bIsConnected = FALSE;
 
 					g_iCloseReason = CLOSE_REASON::connect_fail;
 					DumpReason(FALSE, g_iCloseReason);
@@ -269,14 +279,24 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		if (NotificationCode == wlan_notification_msm_radio_state_change)
 		{
 			PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)data->pData;
-			if (pRadioState && (pRadioState->dot11HardwareRadioState == dot11_radio_state_on) &&
-				(pRadioState->dot11SoftwareRadioState == dot11_radio_state_on))
+
+			if (pRadioState)
 			{
-				CWifiMgr::getInstance().SetRadioState(TRUE);
-			}
-			else
-			{
-				CWifiMgr::getInstance().SetRadioState(FALSE);
+				bool bHardwareRadioState = (pRadioState->dot11HardwareRadioState == dot11_radio_state_on);
+				bool bSoftwareRadioState = (pRadioState->dot11SoftwareRadioState == dot11_radio_state_on);
+
+				DBG_INFO("event: wlan_notification_msm_radio_state_change, hardware: %hs, software: %hs",
+					bHardwareRadioState ? "on" : "off",
+					bSoftwareRadioState ? "on" : "off");
+
+				if (bHardwareRadioState && bSoftwareRadioState)
+				{
+					CWifiMgr::getInstance().SetRadioState(TRUE);
+				}
+				else
+				{
+					CWifiMgr::getInstance().SetRadioState(FALSE);
+				}
 			}
 		}
 		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
