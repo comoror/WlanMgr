@@ -83,26 +83,18 @@ static const char* notifyInfoAuth[] = {
 #endif
 };
 
-extern DWORD g_nRecoveryCount;
-extern bool g_bWiFiRecoveryEnabled;
 
 extern std::mutex g_mtxList;
 
-static std::string	g_strConnectingSSID;
-static WCHAR		g_wstrConnectingProfile[WLAN_MAX_NAME_LENGTH] = { 0 };
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
-static bool			g_bDoingRecovery = false;
 
 WIFI_STATUS		g_wifiStatus = WIFI_STATUS::initial;
 
 VOID UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate);
 void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason);
-VOID WR_DoRecovery(CLOSE_REASON iReason);
 
 void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
-	static ULONGLONG ullTimeDisconnected = 0, ullTimeConnStart = 0, ullTimeConnEnd = 0;
-
 	PWLAN_NOTIFICATION_DATA data = (PWLAN_NOTIFICATION_DATA)pNotifyData;
 	if (data == NULL)
 	{
@@ -148,7 +140,6 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		{
 			WIFI_STATUS lastStatus = g_wifiStatus;
 
-			ullTimeDisconnected = GetTickCount64();
 			CWifiMgr::getInstance().m_bIsConnected = FALSE;
 			g_wifiStatus = WIFI_STATUS::disconnected;
 
@@ -165,8 +156,6 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					//1	auto disconnect(signal too weak or disappear)
 					g_iCloseReason = CLOSE_REASON::auto_close;
 					DumpReason(FALSE, g_iCloseReason);
-
-					std::thread([] {	WR_DoRecovery(g_iCloseReason);	}).detach();
 				}
 			}
 			else
@@ -179,23 +168,11 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		break;
 		case wlan_notification_acm_connection_start:
 		{
-			ullTimeConnStart = GetTickCount64();
 			g_wifiStatus = WIFI_STATUS::connecting;
-
-			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-			if (pConnData)
-			{
-				g_strConnectingSSID = std::string((char*)pConnData->dot11Ssid.ucSSID, pConnData->dot11Ssid.uSSIDLength);
-				wcscpy_s(g_wstrConnectingProfile, pConnData->strProfileName);
-			}
 		}
 		break;
 		case wlan_notification_acm_connection_complete:
 		{
-			ullTimeConnEnd = GetTickCount64();
-			g_strConnectingSSID = "";
-			memset(g_wstrConnectingProfile, 0, sizeof(g_wstrConnectingProfile));
-
 			PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
 
 			if (pConnData)
@@ -208,17 +185,6 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					g_wifiStatus = WIFI_STATUS::connected;
 					CWifiMgr::getInstance().m_bIsConnected = TRUE;
 
-					if (g_bDoingRecovery)
-					{
-						DBG_INFO("recovery 1 cost: %ds", ullTimeConnEnd - ullTimeConnStart);
-						DBG_INFO("recovery 2 cost: %ds", ullTimeConnEnd - ullTimeDisconnected);
-						DBG_INFO("recovery-success!!!!");
-
-						//recovery count increase
-						g_nRecoveryCount++;
-						g_bDoingRecovery = false;
-					}
-
 					g_iCloseReason = CLOSE_REASON::initial;
 					//vecFailedWifi.clear();
 					DumpReason(FALSE, g_iCloseReason);
@@ -229,16 +195,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					g_wifiStatus = WIFI_STATUS::connected_fail;
 
-					if (g_bDoingRecovery)
-					{
-						DBG_INFO("recovery-fail !!!!!");						
-						g_bDoingRecovery = false;
-					}
 					g_iCloseReason = CLOSE_REASON::connect_fail;
 					DumpReason(FALSE, g_iCloseReason);
-
-					//connect to last wifi
-					std::thread([] {	WR_DoRecovery(g_iCloseReason);	}).detach();
 				}
 			}
 
@@ -252,13 +210,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		break;
 		case wlan_notification_acm_scan_list_refresh:
 		{
-			std::thread([=] {	
-					UpdateWiFiListUI(pThis, TRUE);
-					
-					if (!CWifiMgr::getInstance().m_bIsConnected)
-					{
-						WR_DoRecovery(g_iCloseReason);
-					}
+			std::thread([=] {
+				UpdateWiFiListUI(pThis, TRUE);
 				}).detach();
 		}
 		break;
@@ -328,16 +281,16 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		}
 		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
 		{
-			ULONG newQuality = *(ULONG*)(data->pData);
-
-			DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
-
-			if (pThis->m_bRefreshBySig)
+			if (g_wifiStatus == WIFI_STATUS::connected)
 			{
-				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+				ULONG newQuality = *(ULONG*)(data->pData);
 
-				//if (g_wifiStatus != WIFI_STATUS::connecting)
+				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
+
+				if (pThis->m_bRefreshBySig)
 				{
+					CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+
 					std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
 				}
 			}
@@ -365,7 +318,7 @@ static void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason)
 	std::thread([] {	CWifiMgrDlg::Dump3(FALSE, (int)g_iCloseReason);	}).detach();
 
 	CHAR szBuf[1024] = { 0 };
-	
+
 	//0	user disconnect or switch ap
 	//1	auto disconnect
 	//2	wifi off or flight mode on
@@ -390,9 +343,6 @@ static void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason)
 
 static void UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate)
 {
-	if (g_wifiStatus == WIFI_STATUS::connecting)
-		return;
-
 	if (bUpdate)
 	{
 		CWifiMgr::getInstance().UpdateAvailableWifi();
@@ -401,207 +351,4 @@ static void UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate)
 	g_mtxList.lock();
 	pThis->RefreshWifiList();
 	g_mtxList.unlock();
-}
-
-
-VOID WR_DoRecovery(CLOSE_REASON iReason)
-{
-	if (!g_bWiFiRecoveryEnabled)
-	{
-		DBG_INFO("WiFi-recovery disabled, return");
-		return;
-	}
-
-	if (CLOSE_REASON::initial == iReason)
-	{
-		DBG_INFO("initial state, no need to recovery");
-		return;
-	}
-
-	if (CLOSE_REASON::user_close == iReason)
-	{
-		DBG_INFO("wifi is disconnected by user, no need to recovery");
-		return;
-	}
-
-	//connecting or connected, quit
-	if (g_wifiStatus == WIFI_STATUS::connecting || g_wifiStatus == WIFI_STATUS::connected)
-	{
-		DBG_INFO("wifi is connecting or connected, quit recovery");
-		return;
-	}
-
-	////has auto-connect wifi, quit
-	//if (CWifiMgr::getInstance().m_bHasAutoWifi)
-	//{
-	//	DBG_INFO("has auto connect wifi, quit recovery");
-	//}
-
-	//0.start recovery
-	DBG_INFO("==== 0.start recovery");
-
-	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
-	SIZE_T nCountHasProfile = 0;
-	SIZE_T nIndex = 0;
-	SIZE_T nLastIndexHasProfile = 0;
-
-	for (const auto& info : vecWifis)
-	{
-		if (info.bHasProfile)
-		{
-			nLastIndexHasProfile = nIndex;
-			nCountHasProfile++;
-		}
-		nIndex++;
-	}
-	DBG_INFO("==== 1.has %d availble ap", nCountHasProfile);
-
-	if (nCountHasProfile == 0)
-	{
-		DBG_INFO("==== 2.no available ap found");
-		return;
-	}
-	else if (nCountHasProfile == 1)
-	{
-		DBG_INFO("==== 2.only 1 available ap");
-		if (!CWifiMgr::getInstance().ConnectByProfile(vecWifis[nLastIndexHasProfile], vecWifis[nLastIndexHasProfile].wlanNetwork.strProfileName))
-		{
-			g_bDoingRecovery = true;
-			DBG_INFO("=====success====");
-		}
-		else
-		{
-			DBG_ERROR("=====fail====");
-		}
-		return;
-	}
-
-	if (iReason == CLOSE_REASON::auto_close || iReason == CLOSE_REASON::connect_fail)   //不连上次WiFi，连接信号最好的WiFi
-	{
-		if (CWifiMgr::getInstance().m_strLastConnSSID.length() != 0)
-		{
-			DBG_INFO("==== 3.connect to best ap, but not last: %ws",
-				util_string::utf8string2wstring(CWifiMgr::getInstance().m_strLastConnSSID).c_str());
-		}
-		else
-		{
-			DBG_INFO("==== 3.connect to best ap, last ap not found");
-		}
-
-		for (const auto& info : vecWifis)
-		{
-			if (info.bHasProfile)
-			{
-				if (info.utf8ssid == CWifiMgr::getInstance().m_strLastConnSSID)
-				{
-					continue;
-				}
-
-				//if (info.iAutoConnect == 2)
-				//{
-				//	DBG_INFO("=====%s is a auto-ap ====", util_string::utf8string2wstring(info.utf8ssid).c_str());
-				//	return;
-				//}
-
-				if (!CWifiMgr::getInstance().ConnectByProfile(info, info.wlanNetwork.strProfileName))
-				{
-					g_bDoingRecovery = true;
-					DBG_INFO("=====success====");
-					return;
-				}
-				else
-				{
-					DBG_INFO("=====fail====");
-				}
-			}
-		}
-
-		CWifiMgr::getInstance().m_strLastConnSSID = "";
-	}
-	//else if (iReason == 5)   //连接WiFi失败，换其他
-	//{
-	//	DBG_INFO("==== 4.connect to next ap");
-
-	//	for (const auto& info : vecWifis)
-	//	{
-	//		if (info.bHasProfile)
-	//		{
-	//			bool bSkip = false;
-	//			for (const auto& failedwifi : vecFailedWifi)
-	//			{
-	//				if (failedwifi.compare(info.szSSID) == 0)
-	//				{
-	//					bSkip = true;
-	//					break;
-	//				}
-	//			}
-	//			if (bSkip)
-	//				continue;
-
-	//			if (!CWifiMgr::getInstance().ConnectByProfile(info, info.wszProfileName))
-	//			{
-	//				DBG_INFO("=====success====");
-	//				return;
-	//			}
-	//			else
-	//			{
-	//				DBG_INFO("=====fail====");
-	//			}
-	//		}
-	//	}
-	//}
-	else  //先连接上次WiFi
-	{
-		if (CWifiMgr::getInstance().m_strLastConnSSID.length() != 0)
-		{
-			DBG_INFO("==== 4.connect to last ap: %ws",
-				util_string::utf8string2wstring(CWifiMgr::getInstance().m_strLastConnSSID).c_str());
-
-			for (const auto& info : vecWifis)
-			{
-				if (info.utf8ssid == CWifiMgr::getInstance().m_strLastConnSSID)
-				{
-					DBG_INFO("find last connect WiFi: %d", info.index);
-					if (!CWifiMgr::getInstance().ConnectByProfile(info, info.wlanNetwork.strProfileName))
-					{
-						g_bDoingRecovery = true;
-						DBG_INFO("=====success====");
-						return;
-					}
-					else
-					{
-						DBG_INFO("=====fail====");
-					}
-					break;
-				}
-			}
-		}
-
-		DBG_INFO("==== 5.no last ap record or connect fail, change to best");
-
-		for (const auto& info : vecWifis)
-		{
-			if (info.bHasProfile)
-			{
-				if (info.utf8ssid == CWifiMgr::getInstance().m_strLastConnSSID)
-				{
-					continue;
-				}
-				if (!CWifiMgr::getInstance().ConnectByProfile(info, info.wlanNetwork.strProfileName))
-				{
-					g_bDoingRecovery = true;
-					DBG_INFO("=====success====");
-					return;
-				}
-				else
-				{
-					DBG_INFO("=====fail====");
-				}
-			}
-		}
-
-	}
-
-	g_bDoingRecovery = false;
-	DBG_INFO("=====6.no available ap found or error happens====");
 }

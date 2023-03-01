@@ -53,13 +53,13 @@ ConnInfo Util_NetMgr::GetConnInfo(GUID guidIf)
 				hr = _pNetworkConn->GetConnectivity(&connectivity);
 				if (hr == S_OK)
 				{
-					DBG_TRACE("Connectivity: %d", connectivity);
+					//DBG_TRACE("Connectivity: %d", connectivity);
 				}
 
 				hr = _pNetworkConn->GetConnectionId(&guidConn);
 				if (hr == S_OK)
 				{
-					DBG_TRACE("ConnectionId: %hs", util_string::guid_to_string(guidConn).c_str());
+					//DBG_TRACE("ConnectionId: %hs", util_string::guid_to_string(guidConn).c_str());
 				}
 			}
 		}

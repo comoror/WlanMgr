@@ -42,8 +42,6 @@ extern const char* notifyInfoACM[];
 extern const char* notifyInfoMSM[];
 extern const char* notifyInfoONEX[];
 
-extern WIFI_STATUS		g_wifiStatus;
-
 const char* notifyInfoAuth[] = {
 	"INVALID",
 	"80211_OPEN", //1,
@@ -62,9 +60,6 @@ const char* notifyInfoAuth[] = {
 	"WPA3_ENT", //11,
 #endif
 };
-
-DWORD g_nRecoveryCount = 0;
-bool g_bWiFiRecoveryEnabled = false;
 
 static CNetMon& InstanceOfNetworkMonitor()
 {
@@ -158,7 +153,6 @@ END_MESSAGE_MAP()
 CWifiMgrDlg::CWifiMgrDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_WIFIMGR_DIALOG, pParent),
 	m_pDlgChannel(NULL),
-	m_bRecovery(FALSE),
 	m_bCheckAutoScroll(TRUE),
 	m_bRefreshBySig(TRUE),
 	m_hEventTrace(NULL)
@@ -176,7 +170,6 @@ void CWifiMgrDlg::DoDataExchange(CDataExchange* pDX)
 	CDialogEx::DoDataExchange(pDX);
 	DDX_Control(pDX, IDC_LIST2, m_listWifi);
 	DDX_Control(pDX, IDC_LIST1, m_listLog);
-	DDX_Check(pDX, IDC_CHECK_RECOVERY, m_bRecovery);
 }
 
 BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
@@ -191,7 +184,6 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST2, &CWifiMgrDlg::OnLvnItemchangedList2)
 	ON_BN_CLICKED(IDC_BUTTON_CHANNEL, &CWifiMgrDlg::OnBnClickedButtonChannel)
 	ON_NOTIFY(NM_DBLCLK, IDC_LIST2, &CWifiMgrDlg::OnNMDblclkList2)
-	ON_BN_CLICKED(IDC_CHECK_RECOVERY, &CWifiMgrDlg::OnBnClickedCheckRecovery)
 	ON_NOTIFY(NM_RCLICK, IDC_LIST1, &CWifiMgrDlg::OnNMRClickList1)
 	ON_COMMAND(ID_LOG_AUTOSCROLL, &CWifiMgrDlg::OnLogAutoScroll)
 	ON_COMMAND(ID_LOG_CLEAR, &CWifiMgrDlg::OnLogClear)
@@ -649,7 +641,7 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 
 				bool bHardwareRadioState = (pRadioState->dot11HardwareRadioState == dot11_radio_state_on);
 				bool bSoftwareRadioState = (pRadioState->dot11SoftwareRadioState == dot11_radio_state_on);
-				strReason.Format(_T("hardware: %hs, software: %hs"), 
+				strReason.Format(_T("hardware: %hs software: %hs"), 
 					bHardwareRadioState ?"on":"off",
 					bSoftwareRadioState ?"on":"off");
 			}
@@ -785,7 +777,7 @@ void CWifiMgrDlg::WriteLog3(SYSTEMTIME ct, BOOL bIsRecovery, int iStepOrReason)
 		case CLOSE_REASON::netcard_disable:	strReason = _T("网卡禁用");		break;
 		case CLOSE_REASON::session_unlock:	strReason = _T("用户解锁登录");		break;
 		case CLOSE_REASON::plugin_start:	strReason = _T("初始化");		break;
-		case CLOSE_REASON::connect_fail:	strReason = _T("连接失败，尝试下一个");		break;
+		case CLOSE_REASON::connect_fail:	strReason = _T("连接失败");		break;
 		default:	strReason = _T("未知错误");					break;
 		}
 	}
@@ -1103,14 +1095,6 @@ void CWifiMgrDlg::OnNMDblclkList2(NMHDR* pNMHDR, LRESULT* pResult)
 }
 
 
-void CWifiMgrDlg::OnBnClickedCheckRecovery()
-{
-	// TODO: 在此添加控件通知处理程序代码
-	UpdateData();
-	g_bWiFiRecoveryEnabled = (m_bRecovery) ? true : false;
-}
-
-
 void CWifiMgrDlg::OnNMRClickList1(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
@@ -1154,22 +1138,27 @@ void CWifiMgrDlg::OnLogSave()
 		return;
 	}
 
-	TCHAR filePath[MAX_PATH] = { 0 };
-	GetCurrentDirectory(MAX_PATH, filePath);
+	CHAR filePath[MAX_PATH] = { 0 };
+	CHAR fileName[MAX_PATH] = { 0 };
+	CHAR filePathName[MAX_PATH] = { 0 };
+	GetCurrentDirectoryA(MAX_PATH, filePath);
 
-	CString  fileName;
 	SYSTEMTIME ct;
 	GetLocalTime(&ct);
-	fileName.Format(_T("%04d-%02d-%02d %02d%02d%02d%03d.csv"), ct.wYear, ct.wMonth, ct.wDay, ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
+	sprintf_s(fileName, "%04d-%02d-%02d %02d%02d%02d%03d.csv", ct.wYear, ct.wMonth, ct.wDay, ct.wHour, ct.wMinute, ct.wSecond, ct.wMilliseconds);
 
-	CString filePathName = CString(filePath) + _T("\\") + fileName;
+	strcpy_s(filePathName, filePath);
+	strcat_s(filePathName, "\\");
+	strcat_s(filePathName, fileName);
 
-	CFile file;
-	if (!file.Open(filePathName, CFile::modeCreate | CFile::modeWrite))
+	FILE* f = NULL;
+	errno_t err = fopen_s(&f, filePathName, "a+");
+	if (err != 0 || f == NULL)
 	{
 		return;
 	}
 
+	CHAR buf[1024] = { 0 };
 	CString strColumnName;
 	CHeaderCtrl* pHead = m_listLog.GetHeaderCtrl();
 
@@ -1188,7 +1177,9 @@ void CWifiMgrDlg::OnLogSave()
 		strColumnName += ",";
 	}
 	strColumnName += "\n";
-	file.Write(strColumnName, strColumnName.GetLength() * sizeof(TCHAR));
+	sprintf_s(buf, "%ws", strColumnName.GetBuffer(0));
+	strColumnName.ReleaseBuffer();
+	fwrite(buf, 1, strlen(buf), f);
 
 	int i = 0;
 	while (i < nRows)
@@ -1202,13 +1193,19 @@ void CWifiMgrDlg::OnLogSave()
 			strContent += ",";
 		}
 		strContent += "\n";
-		file.Write(strContent, strContent.GetLength() * sizeof(TCHAR));
+
+		memset(buf, 0, sizeof(buf));
+		sprintf_s(buf, "%ws", strContent.GetBuffer(0));
+		strContent.ReleaseBuffer();
+		fwrite(buf, 1, strlen(buf), f);
 		i++;
 	}
-	file.Flush();
-	file.Close();
+	fclose(f);
+	f = NULL;
 
-	MessageBox(_T("保存成功！") + fileName);
+	CString strFileName;
+	strFileName.Format(_T("%hs"), filePathName);
+	MessageBox(_T("保存成功！") + strFileName);
 }
 
 void CWifiMgrDlg::OnLogRefreshBySig()
@@ -1299,10 +1296,6 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf), std::locale("").name()).c_str());
 
 	CString str;
-	str.Format(_T("%d"), g_nRecoveryCount);
-	GetDlgItem(IDC_STATIC_COUNT_R)->SetWindowText(str);
-
-	str.Empty();
 	DWORD newConnectivity = CWifiMgr::getInstance().m_dwConnectivity;
 	if (newConnectivity == 0)
 	{

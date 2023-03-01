@@ -28,10 +28,6 @@ CWifiMgr::CWifiMgr():
 		DBG_ERROR("WlanOpenHandle() fail: %d", dwRes);
 		m_wlanHandle = NULL;
 	}
-	else
-	{
-		DBG_INFO("WlanOpenHandle() ok.");
-	}
 
 	Rescan();   //init wifi list
 }
@@ -937,13 +933,6 @@ DWORD CWifiMgr::ConnectByProfile(WifiInfo info, const WCHAR* pProfileName)
 	//wlanConnPara.pDesiredBssidList = NULL;                          // the desired BSSID list is empty
 	wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
 
-	//connecting or connected, quit
-	if (g_wifiStatus == WIFI_STATUS::connecting)
-	{
-		DBG_INFO("wifi is connecting, quit");
-		return -1;
-	}
-
 	DWORD dwRes = 0;
 	if (ERROR_SUCCESS != (dwRes = WlanConnect(m_wlanHandle, &info.guidIf, &wlanConnPara, NULL)))
 	{
@@ -1291,7 +1280,6 @@ VOID CWifiMgr::UpdateConnectivity()
 	}
 }
 
-//0 disconnected, 1 localnet, 2 internet
 int	CWifiMgr::GetConnectState()
 {
 	return m_iConnectState;

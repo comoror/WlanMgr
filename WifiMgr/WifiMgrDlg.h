@@ -71,8 +71,6 @@ public:
 	afx_msg void OnLvnItemchangedList2(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnBnClickedButtonChannel();
 	afx_msg void OnNMDblclkList2(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnBnClickedCheckRecovery();
-	BOOL m_bRecovery;
 	afx_msg void OnNMRClickList1(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnLogAutoScroll();
 	afx_msg void OnLogClear();
