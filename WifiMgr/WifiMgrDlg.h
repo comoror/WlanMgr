@@ -12,10 +12,9 @@ class CWifiMgrDlg : public CDialogEx
 // 构造
 public:
 	static void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
-	static void Dump(CWifiMgrDlg* pThis, DWORD NotificationSource, DWORD ncode, PVOID pData);
+	static void Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	static void Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity);
-	static void Dump3(BOOL bIsRecovery, int iStepOrReason);
-	static void RefreshUI(CWifiMgrDlg* pThis);
+	static void Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason);
 
 	static CWifiMgrDlg* m_pThis;
 

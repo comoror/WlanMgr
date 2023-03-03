@@ -15,4 +15,7 @@ enum class CLOSE_REASON
 namespace WlanManager
 {
 	void OnNotificationCallback(PVOID pNotifyData, PVOID pContext);
+
+	void LogStart();
+	void LogStop();
 }

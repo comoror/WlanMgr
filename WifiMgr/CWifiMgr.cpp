@@ -805,6 +805,7 @@ VOID CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 
 		std::sort(vecChannel.begin(), vecChannel.end(), compareFuncChannel);
 		m_mapChannels[index] = vecChannel;
+		vecChannel.clear();
 	}
 	if (pBssList)
 	{

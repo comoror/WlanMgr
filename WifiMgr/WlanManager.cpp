@@ -2,6 +2,7 @@
 #include "CWifiMgr.h"
 #include "WifiMgrDlg.h"
 #include "WlanManager.h"
+#include "CTaskQueue.h"
 
 const char* notifyInfoACM[] = {
 	"wlan_notification_acm_start						 ",
@@ -87,11 +88,40 @@ static const char* notifyInfoAuth[] = {
 extern std::mutex g_mtxList;
 
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
-
+static CTaskQueue	g_qLogTask;
 WIFI_STATUS		g_wifiStatus = WIFI_STATUS::initial;
 
 VOID UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate);
-void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason);
+void DumpReason(CLOSE_REASON iReason);
+
+void LogWlanEvent(void* pParam);
+void LogCloseReason(void* pParam);
+
+typedef struct _LogWlanEventData
+{
+	SYSTEMTIME ct;
+	PVOID pThis;
+	DWORD NotificationSource;
+	DWORD NotificationCode;
+	PVOID pData;
+
+	_LogWlanEventData()
+	{
+		GetLocalTime(&ct);
+	}
+
+}LogWlanEventData;
+
+typedef struct _LogReasonData
+{
+	SYSTEMTIME ct;
+	CLOSE_REASON iReason;
+
+	_LogReasonData()
+	{
+		GetLocalTime(&ct);
+	}
+}LogReasonData;
 
 void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
@@ -105,19 +135,26 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 	DWORD NotificationSource = data->NotificationSource;
 	DWORD NotificationCode = data->NotificationCode;
-
 	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
-	PVOID pData = NULL;
+
+	LogWlanEventData* pEventData = new LogWlanEventData;
+	pEventData->pThis = pThis;
+	pEventData->NotificationSource = NotificationSource;
+	pEventData->NotificationCode = NotificationCode;
 	if ((data->pData != NULL) && (data->dwDataSize > 0))
 	{
-		pData = (PVOID)malloc(data->dwDataSize);
-		if (pData)
+		pEventData->pData = malloc(data->dwDataSize);
+		if (pEventData->pData)
 		{
-			memcpy(pData, data->pData, data->dwDataSize);
+			memset(pEventData->pData, 0, data->dwDataSize);
+			memcpy(pEventData->pData, data->pData, data->dwDataSize);
 		}
 	}
-	std::thread t(&CWifiMgrDlg::Dump, pThis, NotificationSource, NotificationCode, pData);
-	t.detach();
+	else
+	{
+		pEventData->pData = NULL;
+	}
+	g_qLogTask.push(CTaskQueue::TaskElement(&LogWlanEvent, pEventData));
 
 	if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
 	{
@@ -153,21 +190,22 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					//0	user disconnect or switch ap
 					g_iCloseReason = CLOSE_REASON::user_close;
-					DumpReason(FALSE, g_iCloseReason);
 				}
 				else
 				{
 					//1	auto disconnect(signal too weak or disappear)
 					g_iCloseReason = CLOSE_REASON::auto_close;
-					DumpReason(FALSE, g_iCloseReason);
 				}
 			}
 			else
 			{
 				//2	wifi off or flight mode on
 				g_iCloseReason = CLOSE_REASON::radio_off;
-				DumpReason(FALSE, g_iCloseReason);
 			}
+
+			LogReasonData* pReasonData = new LogReasonData;
+			pReasonData->iReason = g_iCloseReason;
+			g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 		}
 		break;
 		case wlan_notification_acm_connection_start:
@@ -194,11 +232,9 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					DBG_INFO("recovery 1 cost: %dms", ullTimeConnEnd - ullTimeConnStart);
 					DBG_INFO("recovery 2 cost: %dms", ullTimeConnEnd - ullTimeDisconnected);
 
-					g_iCloseReason = CLOSE_REASON::initial;
-					//vecFailedWifi.clear();
-					DumpReason(FALSE, g_iCloseReason);
-
 					CWifiMgr::getInstance().UpdateCurrentWifiConnect(pConnData->dot11Ssid, pConnData->strProfileName);
+
+					g_iCloseReason = CLOSE_REASON::initial;
 				}
 				else
 				{
@@ -206,8 +242,11 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 					CWifiMgr::getInstance().m_bIsConnected = FALSE;
 
 					g_iCloseReason = CLOSE_REASON::connect_fail;
-					DumpReason(FALSE, g_iCloseReason);
 				}
+
+				LogReasonData* pReasonData = new LogReasonData;
+				pReasonData->iReason = g_iCloseReason;
+				g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 			}
 
 			std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
@@ -220,9 +259,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		break;
 		case wlan_notification_acm_scan_list_refresh:
 		{
-			std::thread([=] {
-				UpdateWiFiListUI(pThis, TRUE);
-				}).detach();
+			std::thread([=] {	UpdateWiFiListUI(pThis, TRUE);	}).detach();
 		}
 		break;
 
@@ -245,7 +282,10 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		{
 			//3 netcard disabled or unplug
 			g_iCloseReason = CLOSE_REASON::netcard_disable;
-			DumpReason(FALSE, g_iCloseReason);
+
+			LogReasonData* pReasonData = new LogReasonData;
+			pReasonData->iReason = g_iCloseReason;
+			g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 
 			CWifiMgr::getInstance().SetRadioState(FALSE);
 		}
@@ -333,18 +373,54 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	}
 }
 
-static void DumpReason(BOOL bIsRecovery, CLOSE_REASON iReason)
+void WlanManager::LogStart()
 {
-	std::thread([] {	CWifiMgrDlg::Dump3(FALSE, (int)g_iCloseReason);	}).detach();
+	std::thread([=] {	g_qLogTask.run();	}).detach();
+}
 
+void WlanManager::LogStop()
+{
+	g_qLogTask.stop();
+}
+
+void LogWlanEvent(void* pParam)
+{
+	LogWlanEventData* pEventData = (LogWlanEventData*)pParam;
+	if (pEventData == NULL)
+	{
+		return;
+	}
+	
+	CWifiMgrDlg::Dump((CWifiMgrDlg*)pEventData->pThis, pEventData->ct, pEventData->NotificationSource, pEventData->NotificationCode, pEventData->pData);
+
+	if (pEventData->pData)
+	{
+		free(pEventData->pData);
+		pEventData->pData = NULL;
+	}
+	free(pEventData);
+	pEventData = NULL;
+}
+
+void LogCloseReason(void* pParam)
+{
+	LogReasonData* pReasonData = (LogReasonData*)pParam;
+	if (pReasonData == NULL)
+	{
+		return;
+	}
+
+	DumpReason(pReasonData->iReason);
+	CWifiMgrDlg::Dump3(FALSE, pReasonData->ct, (int)pReasonData->iReason);
+
+	free(pReasonData);
+	pReasonData = NULL;
+}
+
+static void DumpReason(CLOSE_REASON iReason)
+{
 	CHAR szBuf[1024] = { 0 };
 
-	//0	user disconnect or switch ap
-	//1	auto disconnect
-	//2	wifi off or flight mode on
-	//3	netcard disabled
-	//4	init state or session unlock
-	//5 connect fail, try next
 	switch (iReason)
 	{
 	case CLOSE_REASON::initial:			strcat_s(szBuf, "reset reason");		break;

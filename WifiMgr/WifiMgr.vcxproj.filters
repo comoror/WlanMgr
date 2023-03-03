@@ -63,6 +63,9 @@
     <ClInclude Include="Util_NetMgr.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="CTaskQueue.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WifiMgr.cpp">
@@ -97,6 +100,9 @@
     </ClCompile>
     <ClCompile Include="Util_NetMgr.cpp">
       <Filter>Utils</Filter>
+    </ClCompile>
+    <ClCompile Include="CTaskQueue.cpp">
+      <Filter>Helpers</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
