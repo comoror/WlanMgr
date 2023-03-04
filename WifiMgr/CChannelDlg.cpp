@@ -63,6 +63,8 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	if (row >= vecWifis.size())
 	{
 		m_listChannel.DeleteAllItems();
+		vecWifis.clear();
+
 		return;
 	}
 
@@ -73,6 +75,8 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	if (mapChannels.find(index) == mapChannels.end())
 	{
 		m_listChannel.DeleteAllItems();
+		vecWifis.clear();
+		mapChannels.clear();
 		return;
 	}
 	CString strCol, strSsid;
@@ -143,6 +147,9 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		m_listChannel.SetItemText(i, j++, strMAC);
 		i++;
 	}
+	vecWifis.clear();
+	mapChannels.clear();
+	vecChannel.clear();
 }
 
 

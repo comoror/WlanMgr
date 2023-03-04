@@ -42,7 +42,7 @@ public:
                 }
             }
 
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            std::this_thread::sleep_for(std::chrono::microseconds(1));
         }
     }
 
@@ -55,4 +55,6 @@ private:
     bool m_bStop;
     std::queue<TaskElement> m_queueTask;
 };
+
+
 

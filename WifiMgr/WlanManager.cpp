@@ -91,8 +91,8 @@ static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
 static CTaskQueue	g_qLogTask;
 WIFI_STATUS		g_wifiStatus = WIFI_STATUS::initial;
 
-VOID UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate);
-void DumpReason(CLOSE_REASON iReason);
+static VOID		RefreshUIAsync(CWifiMgrDlg* pThis);
+static VOID		DumpReason(CLOSE_REASON iReason);
 
 void LogWlanEvent(void* pParam);
 void LogCloseReason(void* pParam);
@@ -182,7 +182,9 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			ullTimeDisconnected = GetTickCount64();
 
 			g_wifiStatus = WIFI_STATUS::disconnected;
-			CWifiMgr::getInstance().m_bIsConnected = FALSE;
+			CWifiMgr::getInstance().m_bIsConnected = FALSE;			
+			CWifiMgr::getInstance().UpdateCurrentWifiDisConnect();
+			RefreshUIAsync(pThis);
 
 			if (CWifiMgr::getInstance().GetRadioState())
 			{
@@ -228,11 +230,10 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					g_wifiStatus = WIFI_STATUS::connected;
 					CWifiMgr::getInstance().m_bIsConnected = TRUE;
+					CWifiMgr::getInstance().UpdateCurrentWifiConnect(pConnData->dot11Ssid, pConnData->strProfileName);
 
 					DBG_INFO("recovery 1 cost: %dms", ullTimeConnEnd - ullTimeConnStart);
 					DBG_INFO("recovery 2 cost: %dms", ullTimeConnEnd - ullTimeDisconnected);
-
-					CWifiMgr::getInstance().UpdateCurrentWifiConnect(pConnData->dot11Ssid, pConnData->strProfileName);
 
 					g_iCloseReason = CLOSE_REASON::initial;
 				}
@@ -240,6 +241,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					g_wifiStatus = WIFI_STATUS::connected_fail;
 					CWifiMgr::getInstance().m_bIsConnected = FALSE;
+					CWifiMgr::getInstance().UpdateCurrentWifiDisConnect();
 
 					g_iCloseReason = CLOSE_REASON::connect_fail;
 				}
@@ -249,7 +251,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 			}
 
-			std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
+			RefreshUIAsync(pThis);
 		}
 		break;
 
@@ -259,7 +261,10 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		break;
 		case wlan_notification_acm_scan_list_refresh:
 		{
-			std::thread([=] {	UpdateWiFiListUI(pThis, TRUE);	}).detach();
+			std::thread([=] {	
+				CWifiMgr::getInstance().UpdateAvailableWifi();
+				RefreshUIAsync(pThis);
+			}).detach();
 		}
 		break;
 
@@ -288,17 +293,11 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 
 			CWifiMgr::getInstance().SetRadioState(FALSE);
+			CWifiMgr::getInstance().m_bIsConnected = FALSE;
+			CWifiMgr::getInstance().UpdateCurrentWifiDisConnect();
+			RefreshUIAsync(pThis);
 		}
 		break;
-
-		//case wlan_notification_acm_profile_change:
-		//{
-		//  //pConnData is NULL
-		//	PWLAN_CONNECTION_NOTIFICATION_DATA pConnData = (PWLAN_CONNECTION_NOTIFICATION_DATA)data->pData;
-		// 
-		//	std::thread t(&CWifiMgrDlg::RefreshUI, pThis);
-		//	t.detach();
-		//}
 
 		default:
 			break;
@@ -306,17 +305,17 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	}
 	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_MSM)
 	{
-		if (NotificationCode <= wlan_notification_msm_end)
-		{
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
-		}
-		else
-		{
-			//Windows 10 22H2 会出现NotificationCode = 59
-			DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
-		}
+	if (NotificationCode <= wlan_notification_msm_end)
+	{
+		DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %hs", notifyInfoMSM[NotificationCode]);
+	}
+	else
+	{
+		//Windows 10 22H2 会出现NotificationCode = 59
+		DBG_INFO("WLAN_NOTIFICATION_SOURCE_MSM: %d", NotificationCode);
+	}
 
-		if (NotificationCode == wlan_notification_msm_radio_state_change)
+	if (NotificationCode == wlan_notification_msm_radio_state_change)
 		{
 			PWLAN_PHY_RADIO_STATE pRadioState = (PWLAN_PHY_RADIO_STATE)data->pData;
 
@@ -336,6 +335,9 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				else
 				{
 					CWifiMgr::getInstance().SetRadioState(FALSE);
+					CWifiMgr::getInstance().m_bIsConnected = FALSE;
+					CWifiMgr::getInstance().UpdateCurrentWifiDisConnect();
+					RefreshUIAsync(pThis);
 				}
 			}
 		}
@@ -351,7 +353,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				{
 					CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
 
-					std::thread([=] {	UpdateWiFiListUI(pThis, FALSE);	}).detach();
+					RefreshUIAsync(pThis);
 				}
 			}
 		}
@@ -417,7 +419,7 @@ void LogCloseReason(void* pParam)
 	pReasonData = NULL;
 }
 
-static void DumpReason(CLOSE_REASON iReason)
+static VOID DumpReason(CLOSE_REASON iReason)
 {
 	CHAR szBuf[1024] = { 0 };
 
@@ -437,14 +439,11 @@ static void DumpReason(CLOSE_REASON iReason)
 	DBG_INFO("%hs", szBuf);
 }
 
-static void UpdateWiFiListUI(CWifiMgrDlg* pThis, BOOL bUpdate)
+static VOID	RefreshUIAsync(CWifiMgrDlg* pThis)
 {
-	if (bUpdate)
-	{
-		CWifiMgr::getInstance().UpdateAvailableWifi();
-	}
-
-	g_mtxList.lock();
-	pThis->RefreshWifiList();
-	g_mtxList.unlock();
+	std::thread([=] {
+		g_mtxList.lock();
+		pThis->RefreshWifiList();
+		g_mtxList.unlock();
+	}).detach();
 }

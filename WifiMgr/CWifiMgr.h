@@ -99,7 +99,8 @@ public:
 	SIZE_T	UpdateAvailableWifi();
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 	VOID	UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName);
-	VOID	UpdateConnectivity();
+	VOID	UpdateCurrentWifiDisConnect();
+	VOID	UpdateConnectivity(BOOL bIsConnected);
 
 	VOID	SetRadioState(BOOL bState);
 	VOID	SetLastConnected(DOT11_SSID ssid);

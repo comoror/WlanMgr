@@ -256,6 +256,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
+	CWifiMgr::getInstance().Rescan();
 
 	InstanceOfNetworkMonitor().RegisteCallback((NETCONN_CHANGE_CALLBACK)OnNetConnChangeCallback);
 
@@ -354,6 +355,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 	if (info.bIsConnected)
 	{
 		MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
+		vecWifis.clear();
 		return;
 	}
 
@@ -364,6 +366,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			if (info.wlanNetwork.dot11DefaultAuthAlgorithm == 6)
 			{
 				MessageBox(_T("选中Wifi认证方法不支持，请使用操作系统连接或联系IT管理员"), _T("无线管理"));
+				vecWifis.clear();
 				return;
 			}
 
@@ -380,6 +383,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 
 			if (dlg.DoModal() != IDOK)
 			{
+				vecWifis.clear();
 				return;
 			}
 
@@ -420,6 +424,7 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
 		}
 	}
+	vecWifis.clear();
 }
 
 
@@ -440,6 +445,7 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 	if (!info.bHasProfile)
 	{
 		MessageBox(_T("选中Wifi未曾连接过"), _T("无线管理"));
+		vecWifis.clear();
 		return;
 	}
 
@@ -451,6 +457,7 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 	{
 		MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
 	}
+	vecWifis.clear();
 }
 
 
@@ -1028,6 +1035,7 @@ void CWifiMgrDlg::RefreshWifiList()
 	m_listWifi.SetItemState(indexSelected, LVNI_FOCUSED | LVIS_SELECTED, LVNI_FOCUSED | LVIS_SELECTED);
 
 	m_pDlgChannel->SetChannelInfo(indexSelected);
+	vecWifis.clear();
 }
 
 
@@ -1119,6 +1127,8 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 			}
 		}
 		
+		vecWifis.clear();
+
 		// Tell Windows to paint the control itself.
 		*pResult = CDRF_DODEFAULT;
 	}
@@ -1177,9 +1187,9 @@ void CWifiMgrDlg::OnNMRClickList1(NMHDR* pNMHDR, LRESULT* pResult)
 	// TODO: 在此添加控件通知处理程序代码
 	*pResult = 0;
 
-	DWORD	dwPos = GetMessagePos();
-	CPoint	point(LOWORD(dwPos), HIWORD(dwPos));
+	CPoint	point;
 
+	GetCursorPos(&point);
 	m_popMenu->TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this);
 }
 
@@ -1351,6 +1361,7 @@ void CWifiMgrDlg::CheckWlanAPI()
 	{
 		CWifiMgr::getInstance().Reset();
 		CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
+		CWifiMgr::getInstance().Rescan();
 	}
 }
 
@@ -1359,10 +1370,9 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
-	ConnInfo info = Util_NetMgr::GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
-	CWifiMgr::getInstance().m_dwConnectivity = info.dwConnectivity;
-	CWifiMgr::getInstance().m_guidCurrentConn = info.guidConn;
-	CWifiMgr::getInstance().UpdateConnectivity();
+	//CWifiMgr::getInstance().Rescan();
+
+	CWifiMgr::getInstance().UpdateConnectivity(TRUE);
 
 	GetDlgItem(IDC_STATIC_CONN_GUID)->
 		SetWindowText(util_string::string2wstring(

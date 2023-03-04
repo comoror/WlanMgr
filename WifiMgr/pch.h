@@ -8,6 +8,9 @@
 #define PCH_H
 
 #define _CRT_RAND_S
+#define _CRTDBG_MAP_ALLOC
+#include <stdlib.h>
+#include <crtdbg.h>
 
 // 添加要在此处预编译的标头
 #include "framework.h"
