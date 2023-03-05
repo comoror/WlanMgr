@@ -355,7 +355,6 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 	if (info.bIsConnected)
 	{
 		MessageBox(_T("选中Wifi已连接"), _T("无线管理"));
-		vecWifis.clear();
 		return;
 	}
 
@@ -366,7 +365,6 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			if (info.wlanNetwork.dot11DefaultAuthAlgorithm == 6)
 			{
 				MessageBox(_T("选中Wifi认证方法不支持，请使用操作系统连接或联系IT管理员"), _T("无线管理"));
-				vecWifis.clear();
 				return;
 			}
 
@@ -383,7 +381,6 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 
 			if (dlg.DoModal() != IDOK)
 			{
-				vecWifis.clear();
 				return;
 			}
 
@@ -424,7 +421,6 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 			MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
 		}
 	}
-	vecWifis.clear();
 }
 
 
@@ -445,7 +441,6 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 	if (!info.bHasProfile)
 	{
 		MessageBox(_T("选中Wifi未曾连接过"), _T("无线管理"));
-		vecWifis.clear();
 		return;
 	}
 
@@ -457,7 +452,6 @@ void CWifiMgrDlg::OnBnClickedButtonForget()
 	{
 		MessageBoxTimeout(this->m_hWnd, _T("操作成功，请等待连接结果..."), _T("请等待..."), MB_OK, 0, 1000);
 	}
-	vecWifis.clear();
 }
 
 
@@ -915,6 +909,8 @@ VOID getWiFiProtosString(__in DWORD dwProtoFlags, __inout CHAR* szBuf, __in SIZE
 
 void CWifiMgrDlg::RefreshWifiList()
 {
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
 	int i = 0;
 	int indexSelected = 0;
 
@@ -925,9 +921,7 @@ void CWifiMgrDlg::RefreshWifiList()
 	CString strQuality, strRssi, strFreq, strScore;
 
 	m_listWifi.SetRedraw(FALSE);  //解决界面刷新闪烁
-	m_listWifi.DeleteAllItems();
-
-	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+	int nTotalCount = m_listWifi.GetItemCount();
 
 	for (const WifiInfo& info : vecWifis)
 	{
@@ -1000,7 +994,14 @@ void CWifiMgrDlg::RefreshWifiList()
 		}
 
 		int j = 1;
-		m_listWifi.InsertItem(i, strIndex);
+		if (i < nTotalCount)
+		{
+			m_listWifi.SetItemText(i, 0, strIndex);
+		}
+		else
+		{
+			m_listWifi.InsertItem(i, strIndex);
+		}
 		m_listWifi.SetItemText(i, j++, strKey);
 		m_listWifi.SetItemText(i, j++, strSsid);
 		m_listWifi.SetItemText(i, j++, strHasProfile);
@@ -1028,14 +1029,21 @@ void CWifiMgrDlg::RefreshWifiList()
 
 		i++;
 	}
+	if (i < nTotalCount)
+	{
+		int m = nTotalCount - 1;
+		while (m > i)
+		{
+			m_listWifi.DeleteItem(m--);
+		}
+	}
 	m_listWifi.SetRedraw(TRUE);
 
 	m_listWifi.SetFocus();      // 获取焦点在列表上面
 	// 设置第i行为选中的状态
 	m_listWifi.SetItemState(indexSelected, LVNI_FOCUSED | LVIS_SELECTED, LVNI_FOCUSED | LVIS_SELECTED);
 
-	m_pDlgChannel->SetChannelInfo(indexSelected);
-	vecWifis.clear();
+	//m_pDlgChannel->SetChannelInfo(indexSelected);
 }
 
 
@@ -1127,8 +1135,6 @@ void CWifiMgrDlg::OnNMCustomdrawList2(NMHDR* pNMHDR, LRESULT* pResult)
 			}
 		}
 		
-		vecWifis.clear();
-
 		// Tell Windows to paint the control itself.
 		*pResult = CDRF_DODEFAULT;
 	}
@@ -1370,7 +1376,14 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
-	//CWifiMgr::getInstance().Rescan();
+	//std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+	//vecWifis.clear();
+	//std::map<DWORD, std::vector<WifiChannel>> mapChannels = CWifiMgr::getInstance().GetWiFiChannels();
+	//std::vector<WifiChannel> vecChannel = mapChannels[0];
+	//vecChannel.clear();
+	//mapChannels.clear();
+
+	CWifiMgr::getInstance().Rescan();
 
 	CWifiMgr::getInstance().UpdateConnectivity(TRUE);
 

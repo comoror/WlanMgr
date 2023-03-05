@@ -63,7 +63,6 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	if (row >= vecWifis.size())
 	{
 		m_listChannel.DeleteAllItems();
-		vecWifis.clear();
 
 		return;
 	}
@@ -75,8 +74,6 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	if (mapChannels.find(index) == mapChannels.end())
 	{
 		m_listChannel.DeleteAllItems();
-		vecWifis.clear();
-		mapChannels.clear();
 		return;
 	}
 	CString strCol, strSsid;
@@ -93,8 +90,8 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	GetDlgItem(IDC_STATIC_INDEX)->SetWindowText(strCol);
 	GetDlgItem(IDC_STATIC_SSID)->SetWindowText(strSsid);
 
-	std::vector<WifiChannel> vecChannel = mapChannels[index];
-	m_listChannel.DeleteAllItems();
+	std::vector<WifiChannel>& vecChannel = mapChannels[index];
+	int nTotalCount = m_listChannel.GetItemCount();
 
 	CString strIndex, strConnected, strFreq, strQuality, strRssi, strProtos;
 	int i = 0;
@@ -137,7 +134,14 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		}
 
 		int j = 1;
-		m_listChannel.InsertItem(i, strIndex);
+		if (i < nTotalCount)
+		{
+			m_listChannel.SetItemText(i, 0, strIndex);
+		}
+		else
+		{
+			m_listChannel.InsertItem(i, strIndex);
+		}
 
 		m_listChannel.SetItemText(i, j++, strConnected);
 		m_listChannel.SetItemText(i, j++, strQuality);
@@ -147,9 +151,14 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		m_listChannel.SetItemText(i, j++, strMAC);
 		i++;
 	}
-	vecWifis.clear();
-	mapChannels.clear();
-	vecChannel.clear();
+	if (i < nTotalCount)
+	{
+		int m = nTotalCount - 1;
+		while (m > i)
+		{
+			m_listChannel.DeleteItem(m--);
+		}
+	}
 }
 
 
