@@ -19,5 +19,6 @@
 
 #define WM_WIFILIST_CHANGE	(WM_USER + 1)
 #define WM_LOGLIST_CHANGE	(WM_USER + 2)
+#define WM_LOGLIST_CHANGE2	(WM_USER + 3)
 
 #endif //PCH_H

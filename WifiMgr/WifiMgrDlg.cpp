@@ -35,8 +35,8 @@ extern "C"
 
 CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 
-std::mutex g_mtxLog;
-std::mutex g_mtxList;
+//std::mutex g_mtxLog;
+//std::mutex g_mtxList;
 
 extern const char* notifyInfoACM[];
 extern const char* notifyInfoMSM[];
@@ -61,6 +61,18 @@ const char* notifyInfoAuth[] = {
 #endif
 };
 
+typedef struct _LogConnData
+{
+	SYSTEMTIME ct;
+	GUID connectionId;
+	DWORD newConnectivity;
+
+	_LogConnData()
+	{
+		GetLocalTime(&ct);
+	}
+}LogConnData;
+
 static CNetMon& InstanceOfNetworkMonitor()
 {
 	static CNetMon instance;
@@ -69,8 +81,13 @@ static CNetMon& InstanceOfNetworkMonitor()
 
 void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity)
 {
-	std::thread t(&CWifiMgrDlg::Dump2, m_pThis, connectionId, newConnectivity);
-	t.detach();
+	LogConnData* pConnData = new LogConnData;
+	pConnData->connectionId = connectionId;
+	pConnData->newConnectivity = newConnectivity;
+	::PostMessage(m_pThis->m_hWnd, WM_LOGLIST_CHANGE2, (WPARAM)pConnData, NULL);
+
+	//std::thread t(&CWifiMgrDlg::Dump2, m_pThis, connectionId, newConnectivity);
+	//t.detach();
 }
 
 //void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
@@ -80,25 +97,25 @@ void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivi
 //	g_mtxLog.unlock();
 //}
 
-void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
-{
-	//std::thread([=] {
-	//	if (connectionId == CWifiMgr::getInstance().m_guidCurrentConn)
-	//	{
-	//		CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
-	//		CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
-
-	//		CWifiMgr::getInstance().UpdateConnectivity();
-	//	}
-	//	}).detach();
-
-	SYSTEMTIME ct;
-	GetLocalTime(&ct);
-
-	g_mtxLog.lock();
-	m_pThis->WriteLog2(ct, connectionId, newConnectivity);
-	g_mtxLog.unlock();
-}
+//void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
+//{
+//	//std::thread([=] {
+//	//	if (connectionId == CWifiMgr::getInstance().m_guidCurrentConn)
+//	//	{
+//	//		CWifiMgr::getInstance().m_dwConnectivity = newConnectivity;
+//	//		CWifiMgr::getInstance().m_bIsConnected = (newConnectivity == 0) ? FALSE : TRUE;
+//
+//	//		CWifiMgr::getInstance().UpdateConnectivity();
+//	//	}
+//	//	}).detach();
+//
+//	SYSTEMTIME ct;
+//	GetLocalTime(&ct);
+//
+//	g_mtxLog.lock();
+//	m_pThis->WriteLog2(ct, connectionId, newConnectivity);
+//	g_mtxLog.unlock();
+//}
 
 //void CWifiMgrDlg::Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason)
 //{
@@ -187,6 +204,7 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_COMMAND(ID_LOG_BY_SIG, &CWifiMgrDlg::OnLogRefreshBySig)
 	ON_MESSAGE(WM_WIFILIST_CHANGE, &CWifiMgrDlg::OnWiFiListChange)
 	ON_MESSAGE(WM_LOGLIST_CHANGE, &CWifiMgrDlg::OnLogListChange)
+	ON_MESSAGE(WM_LOGLIST_CHANGE2, &CWifiMgrDlg::OnLogListChange2)
 END_MESSAGE_MAP()
 
 
@@ -492,11 +510,11 @@ BOOL CWifiMgrDlg::DestroyWindow()
 		CloseHandle(m_hEventTrace);
 	}
 
-	g_mtxLog.lock();
-	g_mtxLog.unlock();
+	//g_mtxLog.lock();
+	//g_mtxLog.unlock();
 
-	g_mtxList.lock();
-	g_mtxList.unlock();
+	//g_mtxList.lock();
+	//g_mtxList.unlock();
 
 	m_pDlgChannel->CloseWindow();
 	m_pDlgChannel->DestroyWindow();
@@ -1378,7 +1396,7 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
-	//CWifiMgr::getInstance().Rescan();
+	CWifiMgr::getInstance().Rescan();
 
 	CWifiMgr::getInstance().UpdateConnectivity(TRUE);
 
@@ -1416,9 +1434,9 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 
 LRESULT CWifiMgrDlg::OnWiFiListChange(WPARAM wParam, LPARAM lParam)
 {
-	g_mtxList.lock();
 	RefreshWifiList();
-	g_mtxList.unlock();
+
+	return 0;
 }
 
 LRESULT CWifiMgrDlg::OnLogListChange(WPARAM wParam, LPARAM lParam)
@@ -1428,18 +1446,30 @@ LRESULT CWifiMgrDlg::OnLogListChange(WPARAM wParam, LPARAM lParam)
 
 	if (pEventData)
 	{
-		g_mtxLog.lock();
 		WriteLog(pEventData->ct, pEventData->NotificationSource, pEventData->NotificationCode, pEventData->pData);
-		g_mtxLog.unlock();
 		delete pEventData;
 		pEventData = NULL;
 	}
 	if (pReasonData)
 	{
-		g_mtxLog.lock();
 		WriteLog3(pReasonData->ct, FALSE, (int)pReasonData->iReason);
-		g_mtxLog.unlock();
 		delete pReasonData;
 		pReasonData = NULL;
 	}
+
+	return 0;
+}
+
+LRESULT CWifiMgrDlg::OnLogListChange2(WPARAM wParam, LPARAM lParam)
+{
+	LogConnData* pConnData = (LogConnData*)wParam;
+
+	if (pConnData)
+	{
+		WriteLog2(pConnData->ct, pConnData->connectionId, pConnData->newConnectivity);
+		delete pConnData;
+		pConnData = NULL;
+	}
+
+	return 0;
 }
