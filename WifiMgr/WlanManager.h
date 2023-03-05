@@ -12,6 +12,31 @@ enum class CLOSE_REASON
 	connect_fail,
 };
 
+typedef struct _LogWlanEventData
+{
+	SYSTEMTIME ct;
+	DWORD NotificationSource;
+	DWORD NotificationCode;
+	PVOID pData;
+
+	_LogWlanEventData()
+	{
+		GetLocalTime(&ct);
+	}
+
+}LogWlanEventData;
+
+typedef struct _LogReasonData
+{
+	SYSTEMTIME ct;
+	CLOSE_REASON iReason;
+
+	_LogReasonData()
+	{
+		GetLocalTime(&ct);
+	}
+}LogReasonData;
+
 namespace WlanManager
 {
 	void OnNotificationCallback(PVOID pNotifyData, PVOID pContext);

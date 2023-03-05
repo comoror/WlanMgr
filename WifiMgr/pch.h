@@ -17,4 +17,7 @@
 #include "util_string.h"
 #include "util_dbg.h"
 
+#define WM_WIFILIST_CHANGE	(WM_USER + 1)
+#define WM_LOGLIST_CHANGE	(WM_USER + 2)
+
 #endif //PCH_H

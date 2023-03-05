@@ -12,9 +12,9 @@ class CWifiMgrDlg : public CDialogEx
 // 构造
 public:
 	static void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
-	static void Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData);
+	//static void Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData);
 	static void Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity);
-	static void Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason);
+	//static void Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason);
 
 	static CWifiMgrDlg* m_pThis;
 
@@ -78,4 +78,6 @@ public:
 	virtual BOOL PreTranslateMessage(MSG* pMsg);
 	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg void OnLogRefreshBySig();
+	afx_msg LRESULT OnWiFiListChange(WPARAM wParam, LPARAM lParam);
+	afx_msg LRESULT OnLogListChange(WPARAM wParam, LPARAM lParam);
 };

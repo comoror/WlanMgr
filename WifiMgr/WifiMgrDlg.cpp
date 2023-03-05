@@ -73,12 +73,12 @@ void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivi
 	t.detach();
 }
 
-void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
-{
-	g_mtxLog.lock();
-	pThis->WriteLog(ct, NotificationSource, NotificationCode, pData);
-	g_mtxLog.unlock();
-}
+//void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
+//{
+//	g_mtxLog.lock();
+//	m_pThis->WriteLog(ct, NotificationSource, NotificationCode, pData);
+//	g_mtxLog.unlock();
+//}
 
 void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnectivity)
 {
@@ -100,12 +100,12 @@ void CWifiMgrDlg::Dump2(CWifiMgrDlg* pThis, GUID connectionId, DWORD newConnecti
 	g_mtxLog.unlock();
 }
 
-void CWifiMgrDlg::Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason)
-{
-	g_mtxLog.lock();
-	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
-	g_mtxLog.unlock();
-}
+//void CWifiMgrDlg::Dump3(BOOL bIsRecovery, SYSTEMTIME ct, int iStepOrReason)
+//{
+//	g_mtxLog.lock();
+//	m_pThis->WriteLog3(ct, bIsRecovery, iStepOrReason);
+//	g_mtxLog.unlock();
+//}
 
 // 用于应用程序“关于”菜单项的 CAboutDlg 对话框
 
@@ -185,6 +185,8 @@ BEGIN_MESSAGE_MAP(CWifiMgrDlg, CDialogEx)
 	ON_COMMAND(ID_ACCELERATOR32778, &CWifiMgrDlg::OnAcceleratorCtrlX)
 	ON_WM_TIMER()
 	ON_COMMAND(ID_LOG_BY_SIG, &CWifiMgrDlg::OnLogRefreshBySig)
+	ON_MESSAGE(WM_WIFILIST_CHANGE, &CWifiMgrDlg::OnWiFiListChange)
+	ON_MESSAGE(WM_LOGLIST_CHANGE, &CWifiMgrDlg::OnLogListChange)
 END_MESSAGE_MAP()
 
 
@@ -1043,7 +1045,7 @@ void CWifiMgrDlg::RefreshWifiList()
 	// 设置第i行为选中的状态
 	m_listWifi.SetItemState(indexSelected, LVNI_FOCUSED | LVIS_SELECTED, LVNI_FOCUSED | LVIS_SELECTED);
 
-	//m_pDlgChannel->SetChannelInfo(indexSelected);
+	m_pDlgChannel->SetChannelInfo(indexSelected);
 }
 
 
@@ -1376,14 +1378,7 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	CheckWlanAPI();
 
-	//std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
-	//vecWifis.clear();
-	//std::map<DWORD, std::vector<WifiChannel>> mapChannels = CWifiMgr::getInstance().GetWiFiChannels();
-	//std::vector<WifiChannel> vecChannel = mapChannels[0];
-	//vecChannel.clear();
-	//mapChannels.clear();
-
-	CWifiMgr::getInstance().Rescan();
+	//CWifiMgr::getInstance().Rescan();
 
 	CWifiMgr::getInstance().UpdateConnectivity(TRUE);
 
@@ -1417,4 +1412,34 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 	GetDlgItem(IDC_STATIC_CONNECTIVITY)->SetWindowText(str);
 
 	CDialogEx::OnTimer(nIDEvent);
+}
+
+LRESULT CWifiMgrDlg::OnWiFiListChange(WPARAM wParam, LPARAM lParam)
+{
+	g_mtxList.lock();
+	RefreshWifiList();
+	g_mtxList.unlock();
+}
+
+LRESULT CWifiMgrDlg::OnLogListChange(WPARAM wParam, LPARAM lParam)
+{
+	LogWlanEventData* pEventData = (LogWlanEventData*)wParam;
+	LogReasonData* pReasonData = (LogReasonData*)lParam;
+
+	if (pEventData)
+	{
+		g_mtxLog.lock();
+		WriteLog(pEventData->ct, pEventData->NotificationSource, pEventData->NotificationCode, pEventData->pData);
+		g_mtxLog.unlock();
+		delete pEventData;
+		pEventData = NULL;
+	}
+	if (pReasonData)
+	{
+		g_mtxLog.lock();
+		WriteLog3(pReasonData->ct, FALSE, (int)pReasonData->iReason);
+		g_mtxLog.unlock();
+		delete pReasonData;
+		pReasonData = NULL;
+	}
 }

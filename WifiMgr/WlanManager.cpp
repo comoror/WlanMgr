@@ -2,7 +2,7 @@
 #include "CWifiMgr.h"
 #include "WifiMgrDlg.h"
 #include "WlanManager.h"
-#include "CTaskQueue.h"
+//#include "CTaskQueue.h"
 
 const char* notifyInfoACM[] = {
 	"wlan_notification_acm_start						 ",
@@ -85,43 +85,16 @@ static const char* notifyInfoAuth[] = {
 };
 
 
-extern std::mutex g_mtxList;
-
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
-static CTaskQueue	g_qLogTask;
+//static CTaskQueue	g_qLogTask;
 WIFI_STATUS		g_wifiStatus = WIFI_STATUS::initial;
 
 static VOID		RefreshUIAsync(CWifiMgrDlg* pThis);
+static VOID		RefreshUIAsync2(CWifiMgrDlg* pThis, LogWlanEventData* data1, LogReasonData* data2);
 static VOID		DumpReason(CLOSE_REASON iReason);
 
-void LogWlanEvent(void* pParam);
-void LogCloseReason(void* pParam);
-
-typedef struct _LogWlanEventData
-{
-	SYSTEMTIME ct;
-	PVOID pThis;
-	DWORD NotificationSource;
-	DWORD NotificationCode;
-	PVOID pData;
-
-	_LogWlanEventData()
-	{
-		GetLocalTime(&ct);
-	}
-
-}LogWlanEventData;
-
-typedef struct _LogReasonData
-{
-	SYSTEMTIME ct;
-	CLOSE_REASON iReason;
-
-	_LogReasonData()
-	{
-		GetLocalTime(&ct);
-	}
-}LogReasonData;
+//void LogWlanEvent(void* pParam);
+//void LogCloseReason(void* pParam);
 
 void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 {
@@ -138,7 +111,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;
 
 	LogWlanEventData* pEventData = new LogWlanEventData;
-	pEventData->pThis = pThis;
+	//pEventData->pThis = pThis;
 	pEventData->NotificationSource = NotificationSource;
 	pEventData->NotificationCode = NotificationCode;
 	if ((data->pData != NULL) && (data->dwDataSize > 0))
@@ -154,7 +127,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	{
 		pEventData->pData = NULL;
 	}
-	g_qLogTask.push(CTaskQueue::TaskElement(&LogWlanEvent, pEventData));
+	//g_qLogTask.push(CTaskQueue::TaskElement(&LogWlanEvent, pEventData));
+	RefreshUIAsync2(pThis, pEventData, NULL);
 
 	if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM)
 	{
@@ -207,7 +181,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 			LogReasonData* pReasonData = new LogReasonData;
 			pReasonData->iReason = g_iCloseReason;
-			g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+			//g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+			RefreshUIAsync2(pThis, NULL, pReasonData);
 		}
 		break;
 		case wlan_notification_acm_connection_start:
@@ -248,7 +223,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 				LogReasonData* pReasonData = new LogReasonData;
 				pReasonData->iReason = g_iCloseReason;
-				g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+				//g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+				RefreshUIAsync2(pThis, NULL, pReasonData);
 			}
 
 			RefreshUIAsync(pThis);
@@ -290,7 +266,8 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 			LogReasonData* pReasonData = new LogReasonData;
 			pReasonData->iReason = g_iCloseReason;
-			g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+			//g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
+			RefreshUIAsync2(pThis, NULL, pReasonData);
 
 			CWifiMgr::getInstance().SetRadioState(FALSE);
 			CWifiMgr::getInstance().m_bIsConnected = FALSE;
@@ -377,47 +354,47 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 void WlanManager::LogStart()
 {
-	std::thread([=] {	g_qLogTask.run();	}).detach();
+	//std::thread([=] {	g_qLogTask.run();	}).detach();
 }
 
 void WlanManager::LogStop()
 {
-	g_qLogTask.stop();
+	//g_qLogTask.stop();
 }
 
-void LogWlanEvent(void* pParam)
-{
-	LogWlanEventData* pEventData = (LogWlanEventData*)pParam;
-	if (pEventData == NULL)
-	{
-		return;
-	}
-	
-	CWifiMgrDlg::Dump((CWifiMgrDlg*)pEventData->pThis, pEventData->ct, pEventData->NotificationSource, pEventData->NotificationCode, pEventData->pData);
-
-	if (pEventData->pData)
-	{
-		free(pEventData->pData);
-		pEventData->pData = NULL;
-	}
-	free(pEventData);
-	pEventData = NULL;
-}
-
-void LogCloseReason(void* pParam)
-{
-	LogReasonData* pReasonData = (LogReasonData*)pParam;
-	if (pReasonData == NULL)
-	{
-		return;
-	}
-
-	DumpReason(pReasonData->iReason);
-	CWifiMgrDlg::Dump3(FALSE, pReasonData->ct, (int)pReasonData->iReason);
-
-	free(pReasonData);
-	pReasonData = NULL;
-}
+//void LogWlanEvent(void* pParam)
+//{
+//	LogWlanEventData* pEventData = (LogWlanEventData*)pParam;
+//	if (pEventData == NULL)
+//	{
+//		return;
+//	}
+//	
+//	CWifiMgrDlg::Dump((CWifiMgrDlg*)pEventData->pThis, pEventData->ct, pEventData->NotificationSource, pEventData->NotificationCode, pEventData->pData);
+//
+//	if (pEventData->pData)
+//	{
+//		free(pEventData->pData);
+//		pEventData->pData = NULL;
+//	}
+//	free(pEventData);
+//	pEventData = NULL;
+//}
+//
+//void LogCloseReason(void* pParam)
+//{
+//	LogReasonData* pReasonData = (LogReasonData*)pParam;
+//	if (pReasonData == NULL)
+//	{
+//		return;
+//	}
+//
+//	DumpReason(pReasonData->iReason);
+//	CWifiMgrDlg::Dump3(FALSE, pReasonData->ct, (int)pReasonData->iReason);
+//
+//	free(pReasonData);
+//	pReasonData = NULL;
+//}
 
 static VOID DumpReason(CLOSE_REASON iReason)
 {
@@ -441,9 +418,10 @@ static VOID DumpReason(CLOSE_REASON iReason)
 
 static VOID	RefreshUIAsync(CWifiMgrDlg* pThis)
 {
-	std::thread([=] {
-		g_mtxList.lock();
-		pThis->RefreshWifiList();
-		g_mtxList.unlock();
-	}).detach();
+	::PostMessage(pThis->m_hWnd, WM_WIFILIST_CHANGE, 0, 0);
+}
+
+static VOID	RefreshUIAsync2(CWifiMgrDlg* pThis, LogWlanEventData* data1, LogReasonData* data2)
+{
+	::PostMessage(pThis->m_hWnd, WM_LOGLIST_CHANGE, (WPARAM)data1, (LPARAM)data2);
 }

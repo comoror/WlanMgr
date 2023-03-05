@@ -782,7 +782,7 @@ VOID CWifiMgr::getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
 				break;
 			}
 
-			if (pBssEntry->uLinkQuality > uMaxLinkQuality)
+			if (pBssEntry->uLinkQuality >= uMaxLinkQuality)
 			{
 				ulMaxFreqIndex = pBssEntry->ulChCenterFrequency / 1000000;
 				uMaxLinkQuality = pBssEntry->uLinkQuality;
