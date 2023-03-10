@@ -382,7 +382,9 @@ void CWifiMgrDlg::OnBnClickedButtonConnect()
 	{
 		if (info.wlanNetwork.bSecurityEnabled)
 		{
-			if (info.wlanNetwork.dot11DefaultAuthAlgorithm == 6)
+			if (!(info.wlanNetwork.dot11DefaultAuthAlgorithm == DOT11_AUTH_ALGO_WPA_PSK ||  //WPA-Personal
+				info.wlanNetwork.dot11DefaultAuthAlgorithm == DOT11_AUTH_ALGO_RSNA_PSK ||   //WPA2-Personal
+				info.wlanNetwork.dot11DefaultAuthAlgorithm == DOT11_AUTH_ALGO_WPA3_SAE))    //WPA3-Personal
 			{
 				MessageBox(_T("选中Wifi认证方法不支持，请使用操作系统连接或联系IT管理员"), _T("无线管理"));
 				return;

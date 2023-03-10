@@ -320,7 +320,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		}
 		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
 		{
-			if (g_wifiStatus == WIFI_STATUS::connected)
+			if (CWifiMgr::getInstance().m_bIsConnected)
 			{
 				ULONG newQuality = *(ULONG*)(data->pData);
 

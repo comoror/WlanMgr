@@ -131,7 +131,7 @@ private:
 	BOOL	isConnected(DWORD dwIndexIf = 0);
 	bool	isProfileNameExists(std::wstring wstrProfile);
 
-	VOID	getNetworkChannels(PWLAN_INTERFACE_INFO pIfInfo,
+	VOID	getNetworkChannels(GUID guidIf,
 				PWLAN_AVAILABLE_NETWORK pNetwork,
 				PWLAN_CONNECTION_ATTRIBUTES pConnectInfo,
 				DWORD index,
