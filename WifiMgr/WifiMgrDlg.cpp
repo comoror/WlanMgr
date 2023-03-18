@@ -44,15 +44,15 @@ extern const char* notifyInfoONEX[];
 
 const char* notifyInfoAuth[] = {
 	"INVALID",
-	"80211_OPEN", //1,
-	"80211_SHARED_KEY", //2,
-	"WPA", //3,
-	"WPA_PSK", //4,
-	"WPA_NONE", //5,               // used in NatSTA only
-	"RSNA", //6,
-	"RSNA_PSK", //7,
-	"WPA3", //8,               // means WPA3 Enterprise 192 bits
-	"WPA3_SAE", //9,
+	"OPEN", //"80211_OPEN", //1,
+	"WEP",//"80211_SHARED_KEY", //2,
+	"WPA-Enterprise",//"WPA", //3,
+	"WPA-Personal",//"WPA_PSK", //4,
+	"NONE",//"WPA_NONE", //5,               // used in NatSTA only
+	"WPA2-Enterprise",//"RSNA", //6,
+	"WPA2-Personal",//"RSNA_PSK", //7,
+	"WPA3-Enterprise",//"WPA3", //8,               // means WPA3 Enterprise 192 bits
+	"WPA3-Personal",//"WPA3_SAE", //9,
 #if (NTDDI_VERSION >= NTDDI_WIN10_VB)
 	"OWE", //10,
 #endif
@@ -252,7 +252,7 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listWifi.InsertColumn(i++, L"接收速率", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"自动连接", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"有密码", LVCFMT_CENTER, 100);
-	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 150);
+	m_listWifi.InsertColumn(i++, L"认证算法", LVCFMT_CENTER, 200);
 	m_listWifi.InsertColumn(i++, L"加密算法", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"协议数", LVCFMT_CENTER, 100);
 	m_listWifi.InsertColumn(i++, L"协议支持", LVCFMT_CENTER, 100);
@@ -1291,7 +1291,7 @@ void CWifiMgrDlg::OnLogSave()
 		strColumnName += ",";
 	}
 	strColumnName += "\n";
-	sprintf_s(buf, "%ws", strColumnName.GetBuffer(0));
+	sprintf_s(buf, "%hs", util_string::wstring2utf8string(strColumnName.GetBuffer(0)).c_str());
 	strColumnName.ReleaseBuffer();
 	fwrite(buf, 1, strlen(buf), f);
 
@@ -1309,7 +1309,7 @@ void CWifiMgrDlg::OnLogSave()
 		strContent += "\n";
 
 		memset(buf, 0, sizeof(buf));
-		sprintf_s(buf, "%ws", strContent.GetBuffer(0));
+		sprintf_s(buf, "%hs", util_string::wstring2utf8string(strContent.GetBuffer(0)).c_str());
 		strContent.ReleaseBuffer();
 		fwrite(buf, 1, strlen(buf), f);
 		i++;
@@ -1385,11 +1385,14 @@ BOOL CWifiMgrDlg::PreTranslateMessage(MSG* pMsg)
 
 void CWifiMgrDlg::CheckWlanAPI()
 {
-	if (CWifiMgr::getInstance().CheckWlan())
+	if (CWifiMgr::getInstance().CheckWlanSvc())
 	{
-		CWifiMgr::getInstance().Reset();
-		CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
-		CWifiMgr::getInstance().Rescan();
+		if (CWifiMgr::getInstance().OpenWlanHandle() == ERROR_SUCCESS)
+		{
+			CWifiMgr::getInstance().Reset();
+			CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
+			CWifiMgr::getInstance().Rescan();
+		}
 	}
 }
 

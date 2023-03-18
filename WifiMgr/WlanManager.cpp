@@ -5,64 +5,64 @@
 //#include "CTaskQueue.h"
 
 const char* notifyInfoACM[] = {
-	"wlan_notification_acm_start						 ",
-	"wlan_notification_acm_autoconf_enabled				 ",
-	"wlan_notification_acm_autoconf_disabled			 ",
-	"wlan_notification_acm_background_scan_enabled		 ",
-	"wlan_notification_acm_background_scan_disabled		 ",
-	"wlan_notification_acm_bss_type_change				 ",
-	"wlan_notification_acm_power_setting_change			 ",
-	"wlan_notification_acm_scan_complete				 ",
-	"wlan_notification_acm_scan_fail					 ",
-	"wlan_notification_acm_connection_start				 ",
-	"wlan_notification_acm_connection_complete			 ",
-	"wlan_notification_acm_connection_attempt_fail		 ",
-	"wlan_notification_acm_filter_list_change			 ",
-	"wlan_notification_acm_interface_arrival			 ",
-	"wlan_notification_acm_interface_removal			 ",
-	"wlan_notification_acm_profile_change				 ",
-	"wlan_notification_acm_profile_name_change			 ",
-	"wlan_notification_acm_profiles_exhausted			 ",
-	"wlan_notification_acm_network_not_available		 ",
-	"wlan_notification_acm_network_available			 ",
-	"wlan_notification_acm_disconnecting				 ",
-	"wlan_notification_acm_disconnected					 ",
-	"wlan_notification_acm_adhoc_network_state_change	 ",
-	"wlan_notification_acm_profile_unblocked			 ",
-	"wlan_notification_acm_screen_power_change			 ",
-	"wlan_notification_acm_profile_blocked				 ",
-	"wlan_notification_acm_scan_list_refresh			 ",
-	"wlan_notification_acm_operational_state_change		 ",
-	"wlan_notification_acm_end							 ",
+	"wlan_notification_acm_start",
+	"wlan_notification_acm_autoconf_enabled",
+	"wlan_notification_acm_autoconf_disabled",
+	"wlan_notification_acm_background_scan_enabled",
+	"wlan_notification_acm_background_scan_disabled",
+	"wlan_notification_acm_bss_type_change",
+	"wlan_notification_acm_power_setting_change",
+	"wlan_notification_acm_scan_complete",
+	"wlan_notification_acm_scan_fail",
+	"wlan_notification_acm_connection_start",
+	"wlan_notification_acm_connection_complete",
+	"wlan_notification_acm_connection_attempt_fail",
+	"wlan_notification_acm_filter_list_change",
+	"wlan_notification_acm_interface_arrival",
+	"wlan_notification_acm_interface_removal",
+	"wlan_notification_acm_profile_change",
+	"wlan_notification_acm_profile_name_change",
+	"wlan_notification_acm_profiles_exhausted",
+	"wlan_notification_acm_network_not_available",
+	"wlan_notification_acm_network_available",
+	"wlan_notification_acm_disconnecting",
+	"wlan_notification_acm_disconnected",
+	"wlan_notification_acm_adhoc_network_state_change",
+	"wlan_notification_acm_profile_unblocked",
+	"wlan_notification_acm_screen_power_change",
+	"wlan_notification_acm_profile_blocked",
+	"wlan_notification_acm_scan_list_refresh",
+	"wlan_notification_acm_operational_state_change",
+	"wlan_notification_acm_end",
 };
 
 const char* notifyInfoMSM[] = {
-	"wlan_notification_msm_start						 ",
-	"wlan_notification_msm_associating					 ",
-	"wlan_notification_msm_associated					 ",
-	"wlan_notification_msm_authenticating				 ",
-	"wlan_notification_msm_connected					 ",
-	"wlan_notification_msm_roaming_start				 ",
-	"wlan_notification_msm_roaming_end					 ",
-	"wlan_notification_msm_radio_state_change			 ",
-	"wlan_notification_msm_signal_quality_change		 ",
-	"wlan_notification_msm_disassociating				 ",
-	"wlan_notification_msm_disconnected					 ",
-	"wlan_notification_msm_peer_join					 ",
-	"wlan_notification_msm_peer_leave					 ",
-	"wlan_notification_msm_adapter_removal				 ",
+	"wlan_notification_msm_start",
+	"wlan_notification_msm_associating",
+	"wlan_notification_msm_associated",
+	"wlan_notification_msm_authenticating",
+	"wlan_notification_msm_connected",
+	"wlan_notification_msm_roaming_start",
+	"wlan_notification_msm_roaming_end",
+	"wlan_notification_msm_radio_state_change",
+	"wlan_notification_msm_signal_quality_change",
+	"wlan_notification_msm_disassociating",
+	"wlan_notification_msm_disconnected",
+	"wlan_notification_msm_peer_join",
+	"wlan_notification_msm_peer_leave",
+	"wlan_notification_msm_adapter_removal",
 	"wlan_notification_msm_adapter_operation_mode_change ",
-	"wlan_notification_msm_link_degraded				 ",
-	"wlan_notification_msm_link_improved				 ",
-	"wlan_notification_msm_end							 ",
+	"wlan_notification_msm_link_degraded",
+	"wlan_notification_msm_link_improved",
+	"wlan_notification_msm_end",
 };
 
 const char* notifyInfoONEX[] = {
-	"wlan_notification_onex_start						 ",
-	"OneXNotificationTypeResultUpdate					 ",
-	"OneXNotificationTypeAuthRestarted					 ",
-	"OneXNotificationTypeEventInvalid				 ",
-	"wlan_notification_onex_end					 ",
+	"wlan_notification_onex_start",
+	"OneXNotificationTypeResultUpdate",
+	"OneXNotificationTypeAuthRestarted",
+	"OneXNotificationTypeEventInvalid",
+	"wlan_notification_onex_end",
 };
 
 static const char* notifyInfoAuth[] = {
@@ -106,6 +106,15 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		return;
 	}
 
+	if (CWifiMgr::getInstance().m_guidCurrentInf != GUID_NULL &&
+		data->InterfaceGuid != CWifiMgr::getInstance().m_guidCurrentInf)
+	{
+		DBG_INFO("not current net interface: %hs, %hs", 
+			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf).c_str(),
+			util_string::guid_to_string(data->InterfaceGuid).c_str());
+		return;
+	}
+	
 	DWORD NotificationSource = data->NotificationSource;
 	DWORD NotificationCode = data->NotificationCode;
 	CWifiMgrDlg* pThis = (CWifiMgrDlg*)pContext;

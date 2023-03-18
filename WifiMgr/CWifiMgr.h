@@ -84,8 +84,9 @@ private:
 public:
 	DWORD	RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool bRegister, PVOID pContext);
 
-	DWORD	CheckWlan();
-	DWORD	Reset();
+	DWORD	OpenWlanHandle();
+	DWORD	CheckWlanSvc();
+	VOID	Reset();
 	DWORD	Rescan();
 	DWORD	ConnectByProfile(WifiInfo info, CONST WCHAR* pProfileName);
 	DWORD	ConnectByPasscode(WifiInfo info, std::string ssid, std::string pin, BOOL bAutoConnect = TRUE);
@@ -94,6 +95,7 @@ public:
 	DWORD   Forget(WCHAR* pwszProfileName);
 
 	BOOL	GetRadioState();
+	BOOL	GetWlanSvcState();
 	int		GetConnectState();
 
 	SIZE_T	UpdateAvailableWifi();
@@ -121,6 +123,7 @@ public:
 private:
 	HANDLE	m_wlanHandle;
 	BOOL	m_bRadioState;
+	BOOL	m_bWlanSvcState;
 	int		m_iConnectState;	//0 disconnected,  1 connected with internet, 2 connecting, 3 connected no internet
 
 	std::mutex					m_mtxVec;

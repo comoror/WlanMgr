@@ -2,7 +2,7 @@
 #include "util_dbg.h"
 #include <tchar.h>
 
-DWORD g_nLogLevel = 1;
+DWORD g_nLogLevel = 0;
 void CMyDbg::WriteLog(DWORD level, LPCTSTR fmt, ...)
 {
     if (level < g_nLogLevel)

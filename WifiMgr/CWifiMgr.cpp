@@ -11,6 +11,7 @@
 
 CWifiMgr::CWifiMgr():
 	m_bRadioState(TRUE),
+	m_bWlanSvcState(TRUE),
 	m_bHasAutoWifi(FALSE),
 	m_bIsConnected(FALSE),
 	m_guidCurrentInf(GUID_NULL),
@@ -20,14 +21,7 @@ CWifiMgr::CWifiMgr():
 {
 	DBG_TRACE("CWifiMgr");
 
-	DWORD dwRes = 0;
-	DWORD dwClientVersion = 2;   //2：Client version for Windows Vista and Windows Server 2008
-	DWORD dwCurVersion = 0;
-	if ((dwRes = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
-	{
-		DBG_ERROR("WlanOpenHandle() fail: %d", dwRes);
-		m_wlanHandle = NULL;
-	}
+	OpenWlanHandle();
 }
 
 CWifiMgr::~CWifiMgr()
@@ -45,7 +39,31 @@ CWifiMgr::~CWifiMgr()
 	}
 }
 
-DWORD CWifiMgr::CheckWlan()
+DWORD CWifiMgr::OpenWlanHandle()
+{
+	DWORD dwResult = 0;
+	if (m_wlanHandle != NULL)
+	{
+		WlanCloseHandle(m_wlanHandle, NULL);
+		m_wlanHandle = NULL;
+	}
+
+	DWORD dwClientVersion = 2;   //2：Client version for Windows Vista and Windows Server 2008
+	DWORD dwCurVersion = 0;
+	if ((dwResult = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
+	{
+		DBG_ERROR("WlanOpenHandle() fail: %d", dwResult);
+		m_wlanHandle = NULL;
+	}
+	else
+	{
+		DBG_INFO("WlanOpenHandle() ok.");
+	}
+
+	return dwResult;
+}
+
+DWORD CWifiMgr::CheckWlanSvc()
 {
 	DWORD dwResult = 0;
 	PWLAN_INTERFACE_INFO_LIST pIfList = NULL;
@@ -62,10 +80,11 @@ DWORD CWifiMgr::CheckWlan()
 		pIfList = NULL;
 	}
 
+	m_bWlanSvcState = (dwResult == ERROR_SUCCESS) ? TRUE : FALSE;
 	return dwResult;
 }
 
-DWORD CWifiMgr::Reset()
+VOID CWifiMgr::Reset()
 {
 	DBG_TRACE("Reset");
 
@@ -81,28 +100,7 @@ DWORD CWifiMgr::Reset()
 	m_vecProfiles.clear();
 	m_mapChannels.clear();
 
-	if (m_wlanHandle != NULL)
-	{
-		WlanCloseHandle(m_wlanHandle, NULL);
-		m_wlanHandle = NULL;
-	}
-
-	DWORD dwRes = 0;
-	DWORD dwClientVersion = 2;   //2：Client version for Windows Vista and Windows Server 2008
-	DWORD dwCurVersion = 0;
-	if ((dwRes = WlanOpenHandle(dwClientVersion, NULL, &dwCurVersion, &m_wlanHandle)) != ERROR_SUCCESS)
-	{
-		DBG_ERROR("WlanOpenHandle() fail: %d", dwRes);
-		m_wlanHandle = NULL;
-	}
-	else
-	{
-		DBG_TRACE("WlanOpenHandle() ok.");
-	}
-
-	Rescan();   //init wifi list
-
-	return dwRes;
+	//Rescan();   //init wifi list
 }
 
 DWORD CWifiMgr::RegisteCallback(WLAN_NOTIFICATION_CALLBACK callbackfunc, bool isRegister, PVOID pContext)
@@ -887,13 +885,19 @@ int CWifiMgr::getConnectType(WCHAR* pszProfileName)
 		npos = cstrXml.find(L"<connectionMode>manual</connectionMode>");
 		if (npos != std::wstring::npos)
 		{
+			DBG_TRACE("manual wifi");
 			iAutoConnect = 1;
 		}
 		npos = cstrXml.find(L"<connectionMode>auto</connectionMode>");
 		if (npos != std::wstring::npos)
 		{
+			DBG_TRACE("auto wifi");
 			iAutoConnect = 2;
 		}
+	}
+	else
+	{
+		DBG_ERROR("WlanGetProfile fail(%d): %ws", dwResult, pszProfileName);
 	}
 	if (pXmlContent)
 	{
@@ -922,7 +926,7 @@ DWORD CWifiMgr::Rescan()
 		return dwResult;
 	}
 
-	if (pIfList->dwNumberOfItems == 0)// 网卡数为0
+	if (pIfList->dwNumberOfItems == 0)// has no wireless netcard
 	{
 		DBG_INFO("no Wlan Device found");
 		WlanFreeMemory(pIfList);
@@ -931,11 +935,11 @@ DWORD CWifiMgr::Rescan()
 		return -2;
 	}
 
-	for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++) //遍历每个网卡
+	for (DWORD i = 0; i < pIfList->dwNumberOfItems; i++)
 	{
 		PWLAN_INTERFACE_INFO pIfInfo = (WLAN_INTERFACE_INFO*)&pIfList->InterfaceInfo[i];
 
-		// 向无线网卡发送探测请求，WlanScan探测会在4秒内陆续更新WIFIList
+		// WlanScan will refresh WIFIList with 4 seconds
 		dwResult = WlanScan(m_wlanHandle, (const GUID*)(&pIfInfo->InterfaceGuid), NULL, NULL, NULL);
 		if (dwResult != ERROR_SUCCESS)
 		{
@@ -962,9 +966,9 @@ DWORD CWifiMgr::ConnectByProfile(WifiInfo info, const WCHAR* pProfileName)
 
 	if (wcslen(pProfileName) > 0)
 	{
-		wlanConnPara.wlanConnectionMode = wlan_connection_mode_profile; //YES,WE CONNECT AP VIA THE PROFILE
-		wlanConnPara.strProfile = pProfileName;                // set the profile name
-		wlanConnPara.pDot11Ssid = NULL;                                 // SET SSID NULL
+		wlanConnPara.wlanConnectionMode = wlan_connection_mode_profile; 
+		wlanConnPara.strProfile = pProfileName;               
+		wlanConnPara.pDot11Ssid = NULL;                                 
 	}
 	else
 	{
@@ -975,9 +979,9 @@ DWORD CWifiMgr::ConnectByProfile(WifiInfo info, const WCHAR* pProfileName)
 		ssid.uSSIDLength = info.utf8ssid.length();
 		wlanConnPara.pDot11Ssid = &ssid;
 	}
-	wlanConnPara.dot11BssType = info.wlanNetwork.dot11BssType;				//dot11_BSS_type_any,I do not need it this time.       
-	//wlanConnPara.pDesiredBssidList = NULL;                          // the desired BSSID list is empty
-	wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;          //it works on my WIN78
+	wlanConnPara.dot11BssType = info.wlanNetwork.dot11BssType;			      
+	//wlanConnPara.pDesiredBssidList = NULL;                       
+	wlanConnPara.dwFlags = WLAN_CONNECTION_HIDDEN_NETWORK;       
 
 	DWORD dwRes = 0;
 	if (ERROR_SUCCESS != (dwRes = WlanConnect(m_wlanHandle, &info.guidIf, &wlanConnPara, NULL)))
@@ -1120,8 +1124,7 @@ DWORD CWifiMgr::ConnectByPasscode(WifiInfo info, std::string ssid, std::string p
 	swprintf_s(wszProfileXml,
 		formatProfile,
 		wstrProfile.c_str(),
-		strHex.c_str(),   
-//		wstrSsid.c_str(),   //中文名称热点不支持ssid
+		strHex.c_str(),   //wstrSsid.c_str(), not support ANSI name 
 		bAutoConnect?"auto":"manual",
 		szAuth,
 		szEnc,
@@ -1298,31 +1301,20 @@ DWORD CWifiMgr::DisConnect(DWORD dwIndexIf)
 
 DWORD CWifiMgr::Forget(WCHAR* pwszProfileName)
 {
-	DWORD dwResult = -1;
-
-	for (auto& info : m_vecAvailableWifi)
+	DWORD dwResult = WlanDeleteProfile(m_wlanHandle, &m_guidCurrentInf, pwszProfileName, NULL);
+	if (dwResult != ERROR_SUCCESS)
 	{
-		if (info.bHasProfile && wcscmp(pwszProfileName, info.wlanNetwork.strProfileName) == 0)
+		DBG_ERROR("WlanDeleteProfile() fail: %d", dwResult);
+	}
+	else
+	{
+		for (auto& info : m_vecAvailableWifi)
 		{
-			dwResult = WlanDeleteProfile(m_wlanHandle, &info.guidIf, info.wlanNetwork.strProfileName, NULL);
-			if (dwResult != ERROR_SUCCESS)
-			{
-				DBG_ERROR("WlanDeleteProfile() fail: %d", dwResult);
-			}
-			else
+			if (info.bHasProfile && wcscmp(pwszProfileName, info.wlanNetwork.strProfileName) == 0)
 			{
 				info.bHasProfile = false;
 				info.iAutoConnect = 0;
 			}
-		}
-	}
-	
-	if (dwResult != ERROR_SUCCESS)
-	{
-		dwResult = WlanDeleteProfile(m_wlanHandle, &m_guidCurrentInf, pwszProfileName, NULL);
-		if (dwResult != ERROR_SUCCESS)
-		{
-			DBG_ERROR("WlanDeleteProfile() fail: %d", dwResult);
 		}
 	}
 
@@ -1351,6 +1343,11 @@ BOOL CWifiMgr::isConnected(DWORD dwIndexIf)
 BOOL CWifiMgr::GetRadioState()
 {
 	return m_bRadioState;
+}
+
+BOOL CWifiMgr::GetWlanSvcState()
+{
+	return m_bWlanSvcState;
 }
 
 VOID CWifiMgr::SetRadioState(BOOL bState)
