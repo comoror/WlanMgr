@@ -1399,7 +1399,10 @@ void CWifiMgrDlg::CheckWlanAPI()
 void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
-	CheckWlanAPI();
+	if (CWifiMgr::getInstance().m_bIsConnected)
+	{
+		CheckWlanAPI();
+	}
 
 	//CWifiMgr::getInstance().Rescan();
 

@@ -109,7 +109,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	if (CWifiMgr::getInstance().m_guidCurrentInf != GUID_NULL &&
 		data->InterfaceGuid != CWifiMgr::getInstance().m_guidCurrentInf)
 	{
-		DBG_INFO("not current net interface: %hs, %hs", 
+		DBG_INFO("not current interface, current:%hs, notify:%hs", 
 			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf).c_str(),
 			util_string::guid_to_string(data->InterfaceGuid).c_str());
 		return;
@@ -242,6 +242,7 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 
 		case wlan_notification_acm_scan_complete:    //available network enumeration may be incorrect
 		{
+			CWifiMgr::getInstance().SetRadioState(TRUE);
 		}
 		break;
 		case wlan_notification_acm_scan_list_refresh:
@@ -281,7 +282,12 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 			CWifiMgr::getInstance().SetRadioState(FALSE);
 			CWifiMgr::getInstance().m_bIsConnected = FALSE;
 			CWifiMgr::getInstance().UpdateCurrentWifiDisConnect();
+			CWifiMgr::getInstance().m_guidCurrentInf = GUID_NULL;
+
 			RefreshUIAsync(pThis);
+
+			//Update available netcard
+			std::thread([] {	CWifiMgr::getInstance().Rescan();	}).detach();
 		}
 		break;
 
