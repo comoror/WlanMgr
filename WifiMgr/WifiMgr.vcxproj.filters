@@ -66,6 +66,9 @@
     <ClInclude Include="CTaskQueue.h">
       <Filter>Helpers</Filter>
     </ClInclude>
+    <ClInclude Include="CWmiHelper.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WifiMgr.cpp">
@@ -102,6 +105,9 @@
       <Filter>Utils</Filter>
     </ClCompile>
     <ClCompile Include="CTaskQueue.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="CWmiHelper.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
   </ItemGroup>

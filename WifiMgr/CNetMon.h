@@ -9,8 +9,6 @@
 #include <objbase.h>
 #include <netlistmgr.h>
 
-typedef VOID(WINAPI* NETCONN_CHANGE_CALLBACK) (GUID, DWORD);
-
 class NetworkDetector : public INetworkConnectionEvents
 {
 public:
@@ -23,11 +21,10 @@ public:
         m_bIsRunning(false),
         m_bIsCoInitialized(false),
         m_dwCookie(0),
-        m_tidListener(0),
-        m_funcCallback(nullptr)
+        m_tidListener(0)
     {};
 
-    void Start(NETCONN_CHANGE_CALLBACK Callback);
+    void Start();
     void Stop();
 
 private:
@@ -37,7 +34,6 @@ private:
     CComPtr<IConnectionPoint>           m_pCp;
 
     ULONG                               m_lRef;
-    std::mutex                          m_lock;
 
     bool                                m_bIsRunning = false;
     bool                                m_bIsCoInitialized = false;
@@ -45,8 +41,6 @@ private:
     DWORD                               m_tidListener = 0;
 
     DWORD                               m_dwCookie;
-
-    NETCONN_CHANGE_CALLBACK             m_funcCallback;
 
     void Run();
     void Reset();
@@ -67,7 +61,7 @@ public:
     CNetMon() {}
     ~CNetMon() {}
 
-    void RegisteCallback(NETCONN_CHANGE_CALLBACK pCallback);
+    void RegisteCallback();
     void UnRegisteCallback();
 
 private:

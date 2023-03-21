@@ -3,6 +3,8 @@
 
 #define NETDETECTOR_STOP            WM_USER+1
 
+extern void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity);
+
 HRESULT NetworkDetector::QueryInterface(REFIID riid, void** ppv) noexcept
 {
     static const QITAB rgqit[] =
@@ -30,22 +32,7 @@ ULONG NetworkDetector::Release(void) noexcept
 
 HRESULT NetworkDetector::NetworkConnectionConnectivityChanged(GUID connectionId, NLM_CONNECTIVITY newConnectivity)
 {
-    DBG_INFO("NetworkConnectionConnectivityChanged: %hs, 0x%08X", util_string::guid_to_string(connectionId).c_str(), newConnectivity);
-
-    auto updateConnStatusThread = std::thread([=]()
-        {
-            std::unique_lock<std::mutex> lock(m_lock);
-            if (m_funcCallback != nullptr)
-            {
-                m_funcCallback(connectionId, newConnectivity);
-            }
-
-            if ((newConnectivity == 0) || (newConnectivity & 0xFFF0))
-            {
-                //CWlanManager::GetInstance().detectWifiConnected();
-            }
-        });
-    updateConnStatusThread.detach();
+    OnNetConnChangeCallback(connectionId, newConnectivity);
 
     return RPC_S_OK;
 }
@@ -172,11 +159,9 @@ void NetworkDetector::Reset()
     }
 }
 
-void NetworkDetector::Start(NETCONN_CHANGE_CALLBACK Callback)
+void NetworkDetector::Start()
 {
-    m_funcCallback = Callback;
-
-    ASSERT(m_bIsRunning == false);
+    //ASSERT(m_bIsRunning == false);
 
     // Start a new thread. Notify waiters on exit.
     m_threadNetDetect = std::thread([this]()
@@ -237,11 +222,11 @@ void NetworkDetector::Stop()
     }
 }
 
-void CNetMon::RegisteCallback(NETCONN_CHANGE_CALLBACK Callback)
+void CNetMon::RegisteCallback()
 {
     networkDetector = std::unique_ptr<NetworkDetector>(new NetworkDetector());
     networkDetector->AddRef();
-    networkDetector->Start(Callback);
+    networkDetector->Start();
 }
 
 void CNetMon::UnRegisteCallback()

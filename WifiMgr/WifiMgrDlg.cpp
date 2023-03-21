@@ -80,12 +80,12 @@ static CNetMon& InstanceOfNetworkMonitor()
 	return instance;
 }
 
-void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity)
+void OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivity)
 {
 	LogConnData* pConnData = new LogConnData;
 	pConnData->connectionId = connectionId;
 	pConnData->newConnectivity = newConnectivity;
-	::PostMessage(m_pThis->m_hWnd, WM_LOGLIST_CHANGE2, (WPARAM)pConnData, NULL);
+	::PostMessage(CWifiMgrDlg::m_pThis->m_hWnd, WM_LOGLIST_CHANGE2, (WPARAM)pConnData, NULL);
 
 	if (g_bEnableUpdateConnectivity)
 	{
@@ -275,13 +275,14 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 150);
 	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 600);
 
+	WlanManager::StartWlanSvcDeamon();
 	WlanManager::LogStart();
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
 	CWifiMgr::getInstance().Rescan();
 
-	InstanceOfNetworkMonitor().RegisteCallback((NETCONN_CHANGE_CALLBACK)OnNetConnChangeCallback);
+	InstanceOfNetworkMonitor().RegisteCallback();
 
 	m_pDlgChannel = new CChannelDlg();
 	m_pDlgChannel->Create(IDD_DIALOG_CHANNEL, this);

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CWifiMgr.h"
 #include "WifiMgrDlg.h"
+#include "CWmiHelper.h"
 #include "WlanManager.h"
 //#include "CTaskQueue.h"
 
@@ -94,6 +95,7 @@ static VOID		RefreshUIAsync(CWifiMgrDlg* pThis);
 static VOID		RefreshUIAsync2(CWifiMgrDlg* pThis, LogWlanEventData* data1, LogReasonData* data2);
 static VOID		DumpReason(CLOSE_REASON iReason);
 
+int threadWlanSvcDeamon();
 //void LogWlanEvent(void* pParam);
 //void LogCloseReason(void* pParam);
 
@@ -376,6 +378,12 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 	}
 }
 
+void WlanManager::StartWlanSvcDeamon()
+{
+	std::thread t(threadWlanSvcDeamon);
+	t.detach();
+}
+
 void WlanManager::LogStart()
 {
 	//std::thread([=] {	g_qLogTask.run();	}).detach();
@@ -448,4 +456,24 @@ static VOID	RefreshUIAsync(CWifiMgrDlg* pThis)
 static VOID	RefreshUIAsync2(CWifiMgrDlg* pThis, LogWlanEventData* data1, LogReasonData* data2)
 {
 	::PostMessage(pThis->m_hWnd, WM_LOGLIST_CHANGE, (WPARAM)data1, (LPARAM)data2);
+}
+
+int threadWlanSvcDeamon()
+{
+	while (true)
+	{
+		CWmiHelper wmi(L"root\\cimv2");
+		DWORD dwWlanSvcPid = wmi.GetSvcPid(L"wlansvc", TRUE);
+		DBG_INFO("WlanSvc pid: %d", dwWlanSvcPid);
+
+		HANDLE hHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, dwWlanSvcPid);
+		if (hHandle == NULL)
+		{
+			DBG_ERROR("OpenProcess fail: %d", GetLastError());
+			break;
+		}
+
+		Sleep(10000);
+	}
+	return 0;
 }

@@ -187,6 +187,7 @@
     <ClInclude Include="CChannelDlg.h" />
     <ClInclude Include="CNetMon.h" />
     <ClInclude Include="CTaskQueue.h" />
+    <ClInclude Include="CWmiHelper.h" />
     <ClInclude Include="util_dbg.h" />
     <ClInclude Include="CWifiAuthDlg.h" />
     <ClInclude Include="CWifiMgr.h" />
@@ -204,6 +205,7 @@
     <ClCompile Include="CChannelDlg.cpp" />
     <ClCompile Include="CNetMon.cpp" />
     <ClCompile Include="CTaskQueue.cpp" />
+    <ClCompile Include="CWmiHelper.cpp" />
     <ClCompile Include="util_dbg.cpp" />
     <ClCompile Include="CWifiAuthDlg.cpp" />
     <ClCompile Include="CWifiMgr.cpp" />
