@@ -102,7 +102,7 @@ public:
 	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 	VOID	UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName);
 	VOID	UpdateCurrentWifiDisConnect();
-	VOID	UpdateConnectivity(BOOL bIsConnected);
+	VOID	UpdateConnectivity();
 
 	VOID	SetRadioState(BOOL bState);
 	VOID	SetLastConnected(DOT11_SSID ssid);

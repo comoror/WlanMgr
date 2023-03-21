@@ -41,6 +41,7 @@ CWifiMgrDlg* CWifiMgrDlg::m_pThis = NULL;
 extern const char* notifyInfoACM[];
 extern const char* notifyInfoMSM[];
 extern const char* notifyInfoONEX[];
+extern bool	g_bEnableUpdateConnectivity;
 
 const char* notifyInfoAuth[] = {
 	"INVALID",
@@ -86,8 +87,10 @@ void CWifiMgrDlg::OnNetConnChangeCallback(GUID connectionId, DWORD newConnectivi
 	pConnData->newConnectivity = newConnectivity;
 	::PostMessage(m_pThis->m_hWnd, WM_LOGLIST_CHANGE2, (WPARAM)pConnData, NULL);
 
-	//std::thread t(&CWifiMgrDlg::Dump2, m_pThis, connectionId, newConnectivity);
-	//t.detach();
+	if (g_bEnableUpdateConnectivity)
+	{
+		CWifiMgr::getInstance().UpdateConnectivity();
+	}
 }
 
 //void CWifiMgrDlg::Dump(CWifiMgrDlg* pThis, SYSTEMTIME ct, DWORD NotificationSource, DWORD NotificationCode, PVOID pData)
@@ -1399,14 +1402,15 @@ void CWifiMgrDlg::CheckWlanAPI()
 void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	// TODO: 在此添加消息处理程序代码和/或调用默认值
-	if (CWifiMgr::getInstance().m_bIsConnected)
+	//if (CWifiMgr::getInstance().m_bIsConnected)
 	{
 		CheckWlanAPI();
 	}
 
 	//CWifiMgr::getInstance().Rescan();
 
-	CWifiMgr::getInstance().UpdateConnectivity(TRUE);
+	//CWifiMgr::getInstance().UpdateConnectivity(TRUE);
+	Util_NetMgr::GetConnInfo(CWifiMgr::getInstance().m_guidCurrentInf);
 
 	GetDlgItem(IDC_STATIC_CONN_GUID)->
 		SetWindowText(util_string::string2wstring(

@@ -51,16 +51,20 @@ ConnInfo Util_NetMgr::GetConnInfo(GUID guidIf)
 			if (hr == S_OK && infGUID == guidIf)
 			{
 				hr = _pNetworkConn->GetConnectivity(&connectivity);
-				if (hr == S_OK)
+				if (hr != S_OK)
 				{
-					//DBG_TRACE("Connectivity: %d", connectivity);
+					DBG_ERROR("GetConnectivity fail:0x%08X", hr);
+					continue;
 				}
 
 				hr = _pNetworkConn->GetConnectionId(&guidConn);
-				if (hr == S_OK)
+				if (hr != S_OK)
 				{
-					//DBG_TRACE("ConnectionId: %hs", util_string::guid_to_string(guidConn).c_str());
+					DBG_ERROR("GetConnectionId fail:0x%08X", hr);
+					continue;
 				}
+
+				DBG_INFO("ConnectionId: %hs, Connectivity: 0x%X", util_string::guid_to_string(guidConn).c_str(), connectivity);
 			}
 		}
 

@@ -274,17 +274,13 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 			if (pIfInfo->isState == wlan_interface_state_connected)
 			{
 				m_bIsConnected = TRUE;
-
-				UpdateConnectivity(TRUE);
-
 				pConnectInfo = getConnectionAttr();
 			}
 			else
 			{
 				m_bIsConnected = FALSE;
-
-				UpdateConnectivity(FALSE);
 			}
+			UpdateConnectivity();
 
 			PWLAN_PROFILE_INFO_LIST pProfileList = NULL;
 			dwResult = WlanGetProfileList(m_wlanHandle,
@@ -1360,35 +1356,36 @@ VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
 	m_strLastConnSSID = std::string((char*)ssid.ucSSID, ssid.uSSIDLength);
 }
 
-VOID CWifiMgr::UpdateConnectivity(BOOL bIsConnected)
+VOID CWifiMgr::UpdateConnectivity()
 {
-	if (!bIsConnected)
+	if (!m_bIsConnected)
 	{
 		m_guidCurrentConn = GUID_NULL;
 		m_dwConnectivity = 0;
 		m_iConnectState = 0;
-		return;
-	}
-
-	ConnInfo info = Util_NetMgr::GetConnInfo(m_guidCurrentInf);
-	m_guidCurrentConn = info.guidConn;
-	m_dwConnectivity = info.dwConnectivity;
-
-	if (m_dwConnectivity == 0)
-	{
-		DBG_ERROR("ASSERT FALSE!!!!!");
-	}
-
-	if ((m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
-		(m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
-	{
-		DBG_TRACE("has internet");
-		m_iConnectState = 1;
 	}
 	else
 	{
-		DBG_TRACE("no internet");
-		m_iConnectState = 3;
+		ConnInfo info = Util_NetMgr::GetConnInfo(m_guidCurrentInf);
+		m_guidCurrentConn = info.guidConn;
+		m_dwConnectivity = info.dwConnectivity;
+
+		if (m_dwConnectivity == 0)
+		{
+			DBG_ERROR("ASSERT FALSE!!!!!");
+		}
+
+		if ((m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV4_INTERNET) ||
+			(m_dwConnectivity & NLM_CONNECTIVITY::NLM_CONNECTIVITY_IPV6_INTERNET))
+		{
+			DBG_TRACE("has internet");
+			m_iConnectState = 1;
+		}
+		else
+		{
+			DBG_TRACE("no internet");
+			m_iConnectState = 3;
+		}
 	}
 }
 

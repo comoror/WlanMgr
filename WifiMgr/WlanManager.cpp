@@ -87,6 +87,7 @@ static const char* notifyInfoAuth[] = {
 
 static CLOSE_REASON	g_iCloseReason = CLOSE_REASON::plugin_start;
 //static CTaskQueue	g_qLogTask;
+bool			g_bEnableUpdateConnectivity = true;
 WIFI_STATUS		g_wifiStatus = WIFI_STATUS::initial;
 
 static VOID		RefreshUIAsync(CWifiMgrDlg* pThis);
@@ -234,6 +235,14 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 				pReasonData->iReason = g_iCloseReason;
 				//g_qLogTask.push(CTaskQueue::TaskElement(&LogCloseReason, pReasonData));
 				RefreshUIAsync2(pThis, NULL, pReasonData);
+
+				std::thread([] {
+					g_bEnableUpdateConnectivity = false;
+					Sleep(1000);
+					CWifiMgr::getInstance().UpdateConnectivity();
+					g_bEnableUpdateConnectivity = true;
+					}).detach();
+
 			}
 
 			RefreshUIAsync(pThis);
