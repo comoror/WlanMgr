@@ -41,8 +41,6 @@ namespace WlanManager
 {
 	void OnNotificationCallback(PVOID pNotifyData, PVOID pContext);
 
-	void StartWlanSvcDeamon();
-
 	void LogStart();
 	void LogStop();
 }
