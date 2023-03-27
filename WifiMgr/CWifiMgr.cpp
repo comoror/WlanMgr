@@ -168,6 +168,7 @@ VOID DumpWlanNetworkInfo(DWORD index, PWLAN_AVAILABLE_NETWORK pNetwork)
 
 	DBG_TRACE("Network: %d", index);
 	DBG_TRACE("\tLength:%u, SSID: %ws", pNetwork->dot11Ssid.uSSIDLength, util_string::utf8string2wstring(ucSSID).c_str());
+	DBG_TRACE("\tuNumberOfBssids: %d", pNetwork->uNumberOfBssids);
 	DBG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
 	DBG_TRACE("\tFlags: 0x%08X", pNetwork->dwFlags);
 	DBG_TRACE("\tCONNECTED: %hs", (pNetwork->dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED) ? "True" : "False");
@@ -712,6 +713,7 @@ VOID DumpWlanBssEntryInfo(DWORD index, PWLAN_BSS_ENTRY pBssEntry)
 {
 	DBG_TRACE("\tEntry: %d", index);
 	DBG_TRACE("\t\tdot11Ssid: %ws", util_string::utf8string2wstring((CHAR*)pBssEntry->dot11Ssid.ucSSID).c_str());
+	DBG_TRACE("\t\tdot11BssType: %d", pBssEntry->dot11BssType);
 	DBG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
 	DBG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
 	DBG_TRACE("\t\tlRssi: %d dbM", pBssEntry->lRssi);
@@ -720,6 +722,7 @@ VOID DumpWlanBssEntryInfo(DWORD index, PWLAN_BSS_ENTRY pBssEntry)
 	DBG_TRACE("\t\twlanRateSet.uRateSetLength: %d", pBssEntry->wlanRateSet.uRateSetLength);
 	DBG_TRACE("\t\tulIeOffset: %d", pBssEntry->ulIeOffset);
 	DBG_TRACE("\t\tulIeSize: %d", pBssEntry->ulIeSize);
+	DBG_TRACE("\t\tbInRegDomain: %hs", pBssEntry->bInRegDomain ? "TRUE" : "FALSE");
 
 	CHAR szMAC[MAX_PATH] = { 0 };
 	sprintf_s(szMAC, "%02X:%02X:%02X:%02X:%02X:%02X", pBssEntry->dot11Bssid[0]

@@ -275,8 +275,8 @@ BOOL CWifiMgrDlg::OnInitDialog()
 	m_listLog.InsertColumn(i++, L"ReasonCode", LVCFMT_LEFT, 150);
 	m_listLog.InsertColumn(i++, L"Reason/Information", LVCFMT_LEFT, 600);
 
-	WlanManager::StartWlanSvcDeamon();
-	WlanManager::LogStart();
+	//WlanManager::StartWlanSvcDeamon();
+	//WlanManager::LogStart();
 
 	//start monitor Wifi status
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, true, this);
@@ -509,7 +509,7 @@ BOOL CWifiMgrDlg::DestroyWindow()
 
 	CWifiMgr::getInstance().RegisteCallback((WLAN_NOTIFICATION_CALLBACK)WlanManager::OnNotificationCallback, false, NULL);
 
-	WlanManager::LogStop();
+	//WlanManager::LogStop();
 
 	if (m_hEventTrace)
 	{
@@ -528,6 +528,21 @@ BOOL CWifiMgrDlg::DestroyWindow()
 	m_pDlgChannel = NULL;
 
 	return CDialogEx::DestroyWindow();
+}
+
+ULONG getNewScore()
+{
+	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
+
+	for (const auto& info : vecWifis)
+	{
+		if (info.bIsConnected)
+		{
+			return info.dwScore;
+		}
+	}
+
+	return 0;
 }
 
 void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode, PVOID pData)
@@ -717,7 +732,17 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 			else if (ncode == wlan_notification_msm_signal_quality_change)
 			{
 				ULONG newQuality = *(ULONG*)(pData);
-				strReason.Format(_T("new quality: %d"), newQuality);
+	
+				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
+					
+				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+				if (m_bRefreshBySig)
+				{
+					::PostMessage(m_hWnd, WM_WIFILIST_CHANGE, 0, 0);
+				}
+
+				ULONG newScore = getNewScore();
+				strReason.Format(_T("new quality: %d, new score: %d"), newQuality, newScore);
 			}
 			else if (ncode == wlan_notification_msm_radio_state_change)
 			{

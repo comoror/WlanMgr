@@ -8,6 +8,8 @@
 
 #ifdef DEBUG
 #define LOG printf
+#else
+#define LOG
 #endif
 
 #define    BREAK_ON_FAIL(hRes)     if (FAILED(hRes))  \

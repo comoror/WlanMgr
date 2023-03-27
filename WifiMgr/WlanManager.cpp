@@ -346,19 +346,19 @@ void WlanManager::OnNotificationCallback(PVOID pNotifyData, PVOID pContext)
 		}
 		else if (NotificationCode == wlan_notification_msm_signal_quality_change)
 		{
-			if (CWifiMgr::getInstance().m_bIsConnected)
-			{
-				ULONG newQuality = *(ULONG*)(data->pData);
+			//if (CWifiMgr::getInstance().m_bIsConnected)
+			//{
+			//	ULONG newQuality = *(ULONG*)(data->pData);
 
-				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
+			//	DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
 
-				if (pThis->m_bRefreshBySig)
-				{
-					CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+			//	if (pThis->m_bRefreshBySig)
+			//	{
+			//		CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
 
-					RefreshUIAsync(pThis);
-				}
-			}
+			//		RefreshUIAsync(pThis);
+			//	}
+			//}
 		}
 	}
 	else if (NotificationSource == WLAN_NOTIFICATION_SOURCE_ONEX)
