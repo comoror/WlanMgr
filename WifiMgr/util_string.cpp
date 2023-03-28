@@ -1,34 +1,85 @@
 #include "pch.h"
 #include "util_string.h"
 
-// string的编码方式为utf8，则采用：
 std::string util_string::wstring2utf8string(const std::wstring& str)
 {
 	static std::wstring_convert<std::codecvt_utf8<wchar_t> > strCnv;
-	return strCnv.to_bytes(str);
+	try
+	{
+		return strCnv.to_bytes(str);
+	}
+	catch (...)
+	{
+
+	}
+	return "convert-fail";
 }
 
 std::wstring util_string::utf8string2wstring(const std::string& str)
 {
 	static std::wstring_convert< std::codecvt_utf8<wchar_t> > strCnv;
-	return strCnv.from_bytes(str);
+
+	try
+	{
+		return strCnv.from_bytes(str);
+	}
+	catch (...)
+	{
+
+	}
+
+	try
+	{
+		return string2wstring(str, std::locale().name());
+	}
+	catch (...)
+	{
+
+	}
+
+	return L"convert-fail";
 }
 
-// string的编码方式为除utf8外的其它编码方式，可采用：
-std::string util_string::wstring2string(const std::wstring& str, const std::string& locale)//locale = "chs"或"zh-cn"
+std::string util_string::wstring2string(const std::wstring& str, const std::string& str_locale)//locale = "chs"或"zh-cn"
 {
 	typedef std::codecvt_byname<wchar_t, char, std::mbstate_t> F;
-	static std::wstring_convert<F> strCnv(new F(locale));
+	static std::wstring_convert<F> strCnv(new F(str_locale));
 
-	return strCnv.to_bytes(str);
+	try
+	{
+		return strCnv.to_bytes(str);
+	}
+	catch (...)
+	{
+
+	}
+	return "convert-fail";
 }
 
-std::wstring util_string::string2wstring(const std::string& str, const std::string& locale)
+std::wstring util_string::string2wstring(const std::string& str, const std::string& str_locale)
 {
 	typedef std::codecvt_byname<wchar_t, char, std::mbstate_t> F;
-	static std::wstring_convert<F> strCnv(new F(locale));
+	static std::wstring_convert<F> strCnv(new F(str_locale));
 
-	return strCnv.from_bytes(str);
+	try
+	{
+		return strCnv.from_bytes(str);
+	}
+	catch (...)
+	{
+
+	}
+
+	try
+	{
+		return utf8string2wstring(str);
+	}
+	catch (...)
+	{
+
+	}
+
+	return L"convert-fail";
 }
 
 std::vector<std::string> util_string::explode(std::string const& s, char delim)

@@ -6,12 +6,10 @@
 
 namespace util_string {
 
-	// string的编码方式为utf8，则采用：
 	std::string wstring2utf8string(const std::wstring& str);
 
 	std::wstring utf8string2wstring(const std::string& str);
 
-	// string的编码方式为除utf8外的其它编码方式，可采用：
 	std::string wstring2string(const std::wstring& str, const std::string& locale);//locale = "chs"或"zh-cn"
 
 	std::wstring string2wstring(const std::string& str, const std::string& locale);

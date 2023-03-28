@@ -382,6 +382,8 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 
 				if (info.bIsConnected)
 				{
+					m_strLastConnSSID = std::string((char*)info.wlanNetwork.dot11Ssid.ucSSID, info.wlanNetwork.dot11Ssid.uSSIDLength);
+
 					if (pConnectInfo)
 					{
 						info.ulTxRateMbps = pConnectInfo->wlanAssociationAttributes.ulTxRate / 1000;
@@ -598,7 +600,7 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 		{
 			if (wcscmp(wifi.wlanNetwork.strProfileName, pszProfileName) == 0)
 			{
-				DBG_INFO("find connect 1: %hs", wifi.utf8ssid.c_str());
+				DBG_INFO("find connect 1 profile: %ws", wifi.wlanNetwork.strProfileName);
 
 				wifi.bIsConnected = TRUE;
 			}
@@ -611,7 +613,7 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 		{
 			if (utf8ssid == wifi.utf8ssid)
 			{
-				DBG_INFO("find connect 2: %hs", wifi.utf8ssid.c_str());
+				DBG_INFO("find connect 2 ssid: %ws", util_string::utf8string2wstring(wifi.utf8ssid).c_str());
 				wifi.bHasProfile = TRUE;
 				wifi.iAutoConnect = getConnectType(pszProfileName);
 				wcscpy_s(wifi.wlanNetwork.strProfileName, pszProfileName);

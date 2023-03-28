@@ -82,7 +82,7 @@ ConnInfo Util_NetMgr::GetConnInfo(GUID guidIf)
 		_pNLM = NULL;
 	}
 
-	CoUninitialize();		//COM清理，必须
+	CoUninitialize();
 
 	info.dwConnectivity = connectivity;
 	info.guidConn = guidConn;
@@ -153,7 +153,7 @@ DWORD Util_NetMgr::GetConnectivity(GUID guidIf)
 		_pNLM = NULL;
 	}
 
-	CoUninitialize();		//COM清理，必须
+	CoUninitialize();
 
 	return connectivity;
 }
@@ -221,7 +221,7 @@ GUID Util_NetMgr::GetConnectionGUID(GUID guidIf)
 		_pNLM = NULL;
 	}
 
-	CoUninitialize();		//COM清理，必须
+	CoUninitialize();
 
 	return guidConn;
 }
