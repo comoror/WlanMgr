@@ -64,7 +64,7 @@ ConnInfo Util_NetMgr::GetConnInfo(GUID guidIf)
 					continue;
 				}
 
-				DBG_INFO("ConnectionId: %hs, Connectivity: 0x%X", util_string::guid_to_string(guidConn).c_str(), connectivity);
+				DBG_TRACE("ConnectionId: %hs, Connectivity: 0x%X", util_string::guid_to_string(guidConn).c_str(), connectivity);
 			}
 		}
 

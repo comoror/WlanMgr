@@ -30,7 +30,7 @@ std::wstring util_string::utf8string2wstring(const std::string& str)
 
 	try
 	{
-		return string2wstring(str, std::locale().name());
+		return string2wstring(str);
 	}
 	catch (...)
 	{
@@ -64,15 +64,6 @@ std::wstring util_string::string2wstring(const std::string& str, const std::stri
 	try
 	{
 		return strCnv.from_bytes(str);
-	}
-	catch (...)
-	{
-
-	}
-
-	try
-	{
-		return utf8string2wstring(str);
 	}
 	catch (...)
 	{
@@ -130,5 +121,20 @@ std::string util_string::guid_to_string(GUID guid)
 		guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
 	result = buff;
 	return result;
+}
+
+bool util_string::is_utf8string(std::string str)
+{
+	static std::wstring_convert< std::codecvt_utf8<wchar_t> > strCnv;
+
+	try
+	{
+		strCnv.from_bytes(str);
+	}
+	catch (...)
+	{
+		return false;
+	}
+	return true;
 }
 
