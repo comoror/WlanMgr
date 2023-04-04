@@ -732,16 +732,17 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 			else if (ncode == wlan_notification_msm_signal_quality_change)
 			{
 				ULONG newQuality = *(ULONG*)(pData);
-	
-				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d", newQuality);
-					
-				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+						
+				DWORD newScore = CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+
+				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d, new Score:%d",
+					newQuality, newScore);
+
 				if (m_bRefreshBySig)
 				{
 					::PostMessage(m_hWnd, WM_WIFILIST_CHANGE, 0, 0);
 				}
 
-				ULONG newScore = getNewScore();
 				strReason.Format(_T("new quality: %d, new score: %d"), newQuality, newScore);
 			}
 			else if (ncode == wlan_notification_msm_radio_state_change)
@@ -1440,10 +1441,10 @@ void CWifiMgrDlg::OnTimer(UINT_PTR nIDEvent)
 
 	GetDlgItem(IDC_STATIC_CONN_GUID)->
 		SetWindowText(util_string::string2wstring(
-			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentConn), std::locale("").name()).c_str());
+			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentConn)).c_str());
 	GetDlgItem(IDC_STATIC_ADAPTER_GUID)->
 		SetWindowText(util_string::string2wstring(
-			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf), std::locale("").name()).c_str());
+			util_string::guid_to_string(CWifiMgr::getInstance().m_guidCurrentInf)).c_str());
 
 	CString str;
 	DWORD newConnectivity = CWifiMgr::getInstance().m_dwConnectivity;

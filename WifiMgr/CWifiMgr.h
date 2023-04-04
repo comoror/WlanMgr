@@ -99,7 +99,7 @@ public:
 	int		GetConnectState();
 
 	SIZE_T	UpdateAvailableWifi();
-	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
+	DWORD	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 	VOID	UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName);
 	VOID	UpdateCurrentWifiDisConnect();
 	VOID	UpdateConnectivity();

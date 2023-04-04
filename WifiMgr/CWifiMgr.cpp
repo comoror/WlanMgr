@@ -163,11 +163,10 @@ std::vector<WifiInfo> CWifiMgr::GetAvailableWiFi()
 
 VOID DumpWlanNetworkInfo(DWORD index, PWLAN_AVAILABLE_NETWORK pNetwork)
 {
-	char ucSSID[DOT11_SSID_MAX_LENGTH + 1] = { 0 };
-	memcpy(ucSSID, pNetwork->dot11Ssid.ucSSID, pNetwork->dot11Ssid.uSSIDLength);
+	std::string utf8ssid = util_string::get_utf8ssid(pNetwork->dot11Ssid);
 
 	DBG_TRACE("Network: %d", index);
-	DBG_TRACE("\tLength:%u, SSID: %ws", pNetwork->dot11Ssid.uSSIDLength, util_string::utf8string2wstring(ucSSID).c_str());
+	DBG_TRACE("\tLength:%u, SSID: %ws", pNetwork->dot11Ssid.uSSIDLength, util_string::utf8string2wstring(utf8ssid).c_str());
 	DBG_TRACE("\tuNumberOfBssids: %d", pNetwork->uNumberOfBssids);
 	DBG_TRACE("\twlanSignalQuality: %d", pNetwork->wlanSignalQuality);
 	DBG_TRACE("\tFlags: 0x%08X", pNetwork->dwFlags);
@@ -332,7 +331,8 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 
 				WifiInfo info = { 0 };
 
-				std::string utf8ssid = std::string((char*)pNetwork->dot11Ssid.ucSSID, pNetwork->dot11Ssid.uSSIDLength);
+				std::string utf8ssid = util_string::get_utf8ssid(pNetwork->dot11Ssid);
+
 				info.indexIf = i;
 				info.guidIf = pIfInfo->InterfaceGuid;
 				info.utf8ssid = utf8ssid;
@@ -382,7 +382,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 
 				if (info.bIsConnected)
 				{
-					m_strLastConnSSID = std::string((char*)info.wlanNetwork.dot11Ssid.ucSSID, info.wlanNetwork.dot11Ssid.uSSIDLength);
+					m_strLastConnSSID = info.utf8ssid;
 
 					if (pConnectInfo)
 					{
@@ -522,10 +522,11 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 	return m_vecAvailableWifi.size();
 }
 
-VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
+DWORD CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 {
 	std::lock_guard<std::mutex> guard(m_mtxVec);
 
+	DWORD dwNewScore = -1;
 	for (WifiInfo& wifi : m_vecAvailableWifi)
 	{
 		if (wifi.bIsConnected)
@@ -537,11 +538,15 @@ VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 			getNetworkChannels(m_guidCurrentInf, &wifi.wlanNetwork, pConnectInfo, wifi.index, &wifi);
 
 			wifi.dwScore = getScore(wifi);
+			dwNewScore = wifi.dwScore;
+			//DBG_INFO("new quality: %d, new score:%d", ulNewQuality, wifi.dwScore);
 			break;
 		}
 	}
 
 	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
+
+	return dwNewScore;
 }
 
 PWLAN_CONNECTION_ATTRIBUTES CWifiMgr::getConnectionAttr()
@@ -588,7 +593,7 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 {
 	std::lock_guard<std::mutex> guard(m_mtxVec);
 
-	std::string utf8ssid = std::string((char*)dot11Ssid.ucSSID, dot11Ssid.uSSIDLength);
+	std::string utf8ssid = util_string::get_utf8ssid(dot11Ssid);
 
 	PWLAN_CONNECTION_ATTRIBUTES pConnAttr = getConnectionAttr();
 
@@ -713,8 +718,10 @@ std::map<DWORD, std::vector<WifiChannel>> CWifiMgr::GetWiFiChannels()
 
 VOID DumpWlanBssEntryInfo(DWORD index, PWLAN_BSS_ENTRY pBssEntry)
 {
+	std::string utf8ssid = util_string::get_utf8ssid(pBssEntry->dot11Ssid);
+
 	DBG_TRACE("\tEntry: %d", index);
-	DBG_TRACE("\t\tdot11Ssid: %ws", util_string::utf8string2wstring((CHAR*)pBssEntry->dot11Ssid.ucSSID).c_str());
+	DBG_TRACE("\t\tdot11Ssid: %ws", util_string::utf8string2wstring(utf8ssid).c_str());
 	DBG_TRACE("\t\tdot11BssType: %d", pBssEntry->dot11BssType);
 	DBG_TRACE("\t\tdot11BssPhyType: %d", pBssEntry->dot11BssPhyType);
 	DBG_TRACE("\t\tulChCenterFrequency: %u kHz", pBssEntry->ulChCenterFrequency);
@@ -976,9 +983,7 @@ DWORD CWifiMgr::ConnectByProfile(WifiInfo info, const WCHAR* pProfileName)
 		wlanConnPara.wlanConnectionMode = wlan_connection_mode_discovery_secure;
 		wlanConnPara.strProfile = NULL;  
 
-		memcpy(ssid.ucSSID, info.utf8ssid.c_str(), info.utf8ssid.length());
-		ssid.uSSIDLength = info.utf8ssid.length();
-		wlanConnPara.pDot11Ssid = &ssid;
+		wlanConnPara.pDot11Ssid = &info.wlanNetwork.dot11Ssid;
 	}
 	wlanConnPara.dot11BssType = info.wlanNetwork.dot11BssType;			      
 	//wlanConnPara.pDesiredBssidList = NULL;                       
@@ -1084,12 +1089,15 @@ DWORD CWifiMgr::ConnectByPasscode(WifiInfo info, std::string ssid, std::string p
 	if (info.utf8ssid.length() == 0)
 	{
 		wstrProfile = util_string::utf8string2wstring(ssid);
-		strHex = ssid2hex((char*)ssid.c_str());
+		strHex = ssid2hex(ssid.c_str());
 	}
 	else
 	{
-		wstrProfile = util_string::utf8string2wstring(std::string(info.utf8ssid));
-		strHex = ssid2hex(info.utf8ssid.c_str());
+		char ucSSID[DOT11_SSID_MAX_LENGTH + 1] = { 0 };
+		memcpy(ucSSID, info.wlanNetwork.dot11Ssid.ucSSID, info.wlanNetwork.dot11Ssid.uSSIDLength);
+
+		wstrProfile = util_string::utf8string2wstring(info.utf8ssid);
+		strHex = ssid2hex(ucSSID);
 	}
 	wstrSsid = wstrProfile;
 
@@ -1228,7 +1236,10 @@ DWORD CWifiMgr::ConnectOpenWifi(WifiInfo info, BOOL bAutoConnect)
 
 	std::wstring wstrProfile = util_string::utf8string2wstring(std::string(info.utf8ssid));
 	std::wstring wstrSsid = wstrProfile;
-	std::string strHex = ssid2hex(info.utf8ssid.c_str());
+
+	char ucSSID[DOT11_SSID_MAX_LENGTH + 1] = { 0 };
+	memcpy(ucSSID, info.wlanNetwork.dot11Ssid.ucSSID, info.wlanNetwork.dot11Ssid.uSSIDLength);
+	std::string strHex = ssid2hex(ucSSID);
 
 	int index = 2;
 	while (isProfileNameExists(wstrProfile))
@@ -1358,7 +1369,7 @@ VOID CWifiMgr::SetRadioState(BOOL bState)
 
 VOID CWifiMgr::SetLastConnected(DOT11_SSID ssid)
 {
-	m_strLastConnSSID = std::string((char*)ssid.ucSSID, ssid.uSSIDLength);
+	m_strLastConnSSID = util_string::get_utf8ssid(ssid);
 }
 
 VOID CWifiMgr::UpdateConnectivity()

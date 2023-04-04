@@ -3,6 +3,7 @@
 #include <codecvt>
 #include <sstream>
 #include <vector>
+#include <wlanapi.h>
 
 namespace util_string {
 
@@ -10,9 +11,9 @@ namespace util_string {
 
 	std::wstring utf8string2wstring(const std::string& str);
 
-	std::string wstring2string(const std::wstring& str, const std::string& locale="");//locale = "chs"或"zh-cn"
+	std::string wstring2string(const std::wstring& str);
 
-	std::wstring string2wstring(const std::string& str, const std::string& locale="");
+	std::wstring string2wstring(const std::string& str);
 
 	std::vector<std::string> explode(std::string const& s, char delim);
 
@@ -23,4 +24,6 @@ namespace util_string {
 	std::string guid_to_string(GUID guid);
 
 	bool is_utf8string(std::string str);
+
+	std::string get_utf8ssid(DOT11_SSID ssid);
 };

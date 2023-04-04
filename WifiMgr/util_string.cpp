@@ -40,37 +40,64 @@ std::wstring util_string::utf8string2wstring(const std::string& str)
 	return L"convert-fail";
 }
 
-std::string util_string::wstring2string(const std::wstring& str, const std::string& str_locale)//locale = "chs"»ò"zh-cn"
+std::string util_string::wstring2string(const std::wstring& wstr)
 {
-	typedef std::codecvt_byname<wchar_t, char, std::mbstate_t> F;
-	static std::wstring_convert<F> strCnv(new F(str_locale));
-
+	std::string strRet = "";
+	CHAR* pszBuf = NULL;
 	try
 	{
-		return strCnv.to_bytes(str);
+		int cchChar = WideCharToMultiByte(CP_ACP, 0, wstr.c_str(), -1, NULL, 0, NULL, NULL);
+		if (cchChar > 0)
+		{
+			pszBuf = (CHAR*)malloc(cchChar * sizeof(CHAR));
+			if (pszBuf)
+			{
+				memset(pszBuf, 0, cchChar * sizeof(CHAR));
+				WideCharToMultiByte(CP_ACP, 0, wstr.c_str(), -1, pszBuf, cchChar, NULL, NULL);
+				strRet = std::string(pszBuf);
+			}
+		}
 	}
 	catch (...)
 	{
 
 	}
-	return "convert-fail";
+	if (pszBuf)
+	{
+		free(pszBuf);
+		pszBuf = NULL;
+	}
+	return strRet;
 }
 
-std::wstring util_string::string2wstring(const std::string& str, const std::string& str_locale)
+std::wstring util_string::string2wstring(const std::string& str)
 {
-	typedef std::codecvt_byname<wchar_t, char, std::mbstate_t> F;
-	static std::wstring_convert<F> strCnv(new F(str_locale));
-
+	std::wstring wstrRet = L"";
+	WCHAR* pwszBuf = NULL;
 	try
 	{
-		return strCnv.from_bytes(str);
+		int cchWideChar = MultiByteToWideChar(CP_ACP, 0, str.c_str(), -1, NULL, 0);
+		if (cchWideChar > 0)
+		{
+			pwszBuf = (WCHAR*)malloc(cchWideChar * sizeof(WCHAR));
+			if (pwszBuf)
+			{
+				memset(pwszBuf, 0, cchWideChar * sizeof(WCHAR));
+				MultiByteToWideChar(CP_ACP, 0, str.c_str(), -1, pwszBuf, cchWideChar);
+				wstrRet = std::wstring(pwszBuf);
+			}
+		}
 	}
 	catch (...)
 	{
 
 	}
-
-	return L"convert-fail";
+	if (pwszBuf)
+	{
+		free(pwszBuf);
+		pwszBuf = NULL;
+	}
+	return wstrRet;
 }
 
 std::vector<std::string> util_string::explode(std::string const& s, char delim)
@@ -136,5 +163,16 @@ bool util_string::is_utf8string(std::string str)
 		return false;
 	}
 	return true;
+}
+
+std::string util_string::get_utf8ssid(DOT11_SSID ssid)
+{
+	std::string utf8ssid((char*)ssid.ucSSID, ssid.uSSIDLength);
+	if (!util_string::is_utf8string(utf8ssid))
+	{
+		std::wstring wstr = util_string::string2wstring(utf8ssid);
+		utf8ssid = util_string::wstring2utf8string(wstr);
+	}
+	return utf8ssid;
 }
 
