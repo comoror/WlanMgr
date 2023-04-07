@@ -99,7 +99,7 @@ public:
 	int		GetConnectState();
 
 	SIZE_T	UpdateAvailableWifi();
-	DWORD	UpdateCurrentWifiQuality(ULONG ulNewQuality);
+	VOID	UpdateCurrentWifiQuality(ULONG ulNewQuality);
 	VOID	UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileName);
 	VOID	UpdateCurrentWifiDisConnect();
 	VOID	UpdateConnectivity();
@@ -117,6 +117,7 @@ public:
 	GUID	m_guidCurrentInf;
 	GUID	m_guidCurrentConn;
 	DWORD	m_dwConnectivity;
+	DWORD	m_dwCurrentScore;
 
 	std::string	m_strLastConnSSID;
 

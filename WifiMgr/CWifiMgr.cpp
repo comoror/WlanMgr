@@ -17,7 +17,8 @@ CWifiMgr::CWifiMgr():
 	m_guidCurrentInf(GUID_NULL),
 	m_guidCurrentConn(GUID_NULL),
 	m_dwConnectivity(0),
-	m_iConnectState(0)
+	m_iConnectState(0),
+	m_dwCurrentScore(0)
 {
 	DBG_TRACE("CWifiMgr");
 
@@ -507,6 +508,10 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 			if (!wifi.bIsCopy)
 			{
 				m_vecAvailableWifi.push_back(wifi);
+				if (wifi.bIsConnected)
+				{
+					m_dwCurrentScore = wifi.dwScore;
+				}
 			}
 		}
 
@@ -522,7 +527,7 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 	return m_vecAvailableWifi.size();
 }
 
-DWORD CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
+VOID CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 {
 	std::lock_guard<std::mutex> guard(m_mtxVec);
 
@@ -538,15 +543,14 @@ DWORD CWifiMgr::UpdateCurrentWifiQuality(ULONG ulNewQuality)
 			getNetworkChannels(m_guidCurrentInf, &wifi.wlanNetwork, pConnectInfo, wifi.index, &wifi);
 
 			wifi.dwScore = getScore(wifi);
-			dwNewScore = wifi.dwScore;
+			m_dwCurrentScore = wifi.dwScore;
+
 			//DBG_INFO("new quality: %d, new score:%d", ulNewQuality, wifi.dwScore);
 			break;
 		}
 	}
 
 	std::sort(m_vecAvailableWifi.begin(), m_vecAvailableWifi.end(), compareFuncWifi);
-
-	return dwNewScore;
 }
 
 PWLAN_CONNECTION_ATTRIBUTES CWifiMgr::getConnectionAttr()
@@ -687,6 +691,7 @@ VOID CWifiMgr::UpdateCurrentWifiConnect(DOT11_SSID dot11Ssid, WCHAR* pszProfileN
 			}
 
 			wifi.dwScore = getScore(wifi);
+			m_dwCurrentScore = wifi.dwScore;
 		}
 	}
 

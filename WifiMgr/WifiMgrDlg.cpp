@@ -733,17 +733,17 @@ void CWifiMgrDlg::WriteLog(SYSTEMTIME ct, DWORD NotificationSource, DWORD ncode,
 			{
 				ULONG newQuality = *(ULONG*)(pData);
 						
-				DWORD newScore = CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
+				CWifiMgr::getInstance().UpdateCurrentWifiQuality(newQuality);
 
 				DBG_INFO("event: wlan_notification_msm_signal_quality_change, new quality: %d, new Score:%d",
-					newQuality, newScore);
+					newQuality, CWifiMgr::getInstance().m_dwCurrentScore);
 
 				if (m_bRefreshBySig)
 				{
 					::PostMessage(m_hWnd, WM_WIFILIST_CHANGE, 0, 0);
 				}
 
-				strReason.Format(_T("new quality: %d, new score: %d"), newQuality, newScore);
+				strReason.Format(_T("new quality: %d, new score: %d"), newQuality, CWifiMgr::getInstance().m_dwCurrentScore);
 			}
 			else if (ncode == wlan_notification_msm_radio_state_change)
 			{
