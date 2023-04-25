@@ -253,6 +253,18 @@ void OnNotificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context)
 int main()
 {
 	LOG_TRACE("enter\n");
+	setlocale(LC_ALL, "");
+
+	DWORD failReason = 327685;
+	WCHAR bufReason[MAX_PATH] = { 0 };
+	if (ERROR_SUCCESS == WlanReasonCodeToString(failReason, MAX_PATH, bufReason, NULL))
+	{
+		printf("connect fail(%d): %ws", failReason, bufReason);
+		//PluginIPC::SendAPConnectResultToUI(codeReason, util_string::wstring2utf8string(bufReason));
+	}
+	printf("WLAN_REASON_CODE_NETWORK_NOT_AVAILABLE %d\n", WLAN_REASON_CODE_NETWORK_NOT_AVAILABLE);
+	printf("WLAN_REASON_CODE_NO_VISIBLE_AP %d\n", WLAN_REASON_CODE_NO_VISIBLE_AP);
+	return 0;
 
 	printf("WLAN_REASON_CODE_BASE %d\n\n", WLAN_REASON_CODE_BASE);			
 

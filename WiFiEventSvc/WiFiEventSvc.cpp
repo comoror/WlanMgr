@@ -119,30 +119,28 @@ DWORD ServiceHandlerEx(
 
 		if (pSessionNotify)
 		{
-			switch (dwEventType)
-			{
-			case WTS_SESSION_LOGON:   //登录
-			{
-				LOG(MYEVENT_SESSION, "WTS_SESSION_LOGON: %d", pSessionNotify->dwSessionId);
-			}
-			break;
-			case WTS_SESSION_LOGOFF:  //注销
-			{
-				LOG(MYEVENT_SESSION, "WTS_SESSION_LOGOFF: %d", pSessionNotify->dwSessionId);
-			}
-			break;
-			case WTS_SESSION_LOCK:
+			const char* arrSessionType[] = {
+				"INVALID",
+				"WTS_CONSOLE_CONNECT",
+				"WTS_CONSOLE_DISCONNECT",
+				"WTS_REMOTE_CONNECT",
+				"WTS_REMOTE_DISCONNECT",
+				"WTS_SESSION_LOGON",
+				"WTS_SESSION_LOGOFF",
+				"WTS_SESSION_LOCK",
+				"WTS_SESSION_UNLOCK",
+				"WTS_SESSION_REMOTE_CONTROL",
+				"WTS_SESSION_CREATE",
+				"WTS_SESSION_TERMINATE",
+			};
 
-				LOG(MYEVENT_SESSION, "WTS_SESSION_LOCK: %d", pSessionNotify->dwSessionId);
-				break;
-			case WTS_SESSION_UNLOCK:  //解锁
+			if (dwEventType <= WTS_SESSION_TERMINATE)
 			{
-				LOG(MYEVENT_SESSION, "WTS_SESSION_UNLOCK: %d", pSessionNotify->dwSessionId);
+				LOG(MYEVENT_SESSION, "%hs: session id(%d)", arrSessionType[dwEventType], pSessionNotify->dwSessionId);
 			}
-			break;
-			default:
-				LOG(MYEVENT_SESSION, "SessionNotify: dwEventType(%d), dwSessionId(%d)", dwEventType, pSessionNotify->dwSessionId);
-				break;
+			else
+			{
+				LOG(MYEVENT_SESSION, "invalid event!! event(%d), session id(%d)", dwEventType, pSessionNotify->dwSessionId);
 			}
 		}
 
@@ -155,22 +153,22 @@ DWORD ServiceHandlerEx(
 			if (pPowerSet->PowerSetting == GUID_CONSOLE_DISPLAY_STATE)
 			{
 				DWORD dwState = *(PDWORD)pPowerSet->Data;
-				LOG(MYEVENT_POWER, "GUID_CONSOLE_DISPLAY_STATE: %d(0-off, 1-on, 2-dimmed).", dwState);
+				LOG(MYEVENT_POWER, "GUID_CONSOLE_DISPLAY_STATE: %d(0-off | 1-on | 2-dimmed).", dwState);
 			}
 			else if (pPowerSet->PowerSetting == GUID_ACDC_POWER_SOURCE)
 			{
 				DWORD dwState = *(PDWORD)pPowerSet->Data;
-				LOG(MYEVENT_POWER, "GUID_ACDC_POWER_SOURCE: %d(0-ac, 1-battery, 2-ups).", dwState);
+				LOG(MYEVENT_POWER, "GUID_ACDC_POWER_SOURCE: %d(0-ac | 1-battery | 2-ups).", dwState);
 			}
 			else if (pPowerSet->PowerSetting == GUID_POWER_SAVING_STATUS)
 			{
 				DWORD dwState = *(PDWORD)pPowerSet->Data;
-				LOG(MYEVENT_POWER, "GUID_POWER_SAVING_STATUS: %d(0-off, 1-on).", dwState);
+				LOG(MYEVENT_POWER, "GUID_POWER_SAVING_STATUS: %d(0-off | 1-on).", dwState);
 			}
 			else if (pPowerSet->PowerSetting == GUID_LIDSWITCH_STATE_CHANGE)
 			{
 				DWORD dwState = *(PDWORD)pPowerSet->Data;
-				LOG(MYEVENT_POWER, "GUID_LIDSWITCH_STATE_CHANGE: %d(0-close, 1-open).", dwState);
+				LOG(MYEVENT_POWER, "GUID_LIDSWITCH_STATE_CHANGE: %d(0-close | 1-open).", dwState);
 			}
 		}
 		else if(dwEventType == PBT_APMPOWERSTATUSCHANGE)
