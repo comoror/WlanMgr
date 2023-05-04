@@ -59,11 +59,11 @@ BOOL CChannelDlg::OnInitDialog()
 
 VOID CChannelDlg::SetChannelInfo(DWORD row)
 {
+	m_listChannel.DeleteAllItems();
+
 	std::vector<WifiInfo> vecWifis = CWifiMgr::getInstance().GetAvailableWiFi();
 	if (row >= vecWifis.size())
 	{
-		m_listChannel.DeleteAllItems();
-
 		return;
 	}
 
@@ -73,7 +73,6 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 	std::map<DWORD, std::vector<WifiChannel>> mapChannels = CWifiMgr::getInstance().GetWiFiChannels();
 	if (mapChannels.find(index) == mapChannels.end())
 	{
-		m_listChannel.DeleteAllItems();
 		return;
 	}
 	CString strCol, strSsid;
@@ -134,11 +133,11 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		}
 
 		int j = 1;
-		if (i < nTotalCount)
-		{
-			m_listChannel.SetItemText(i, 0, strIndex);
-		}
-		else
+		//if (i < nTotalCount)
+		//{
+		//	m_listChannel.SetItemText(i, 0, strIndex);
+		//}
+		//else
 		{
 			m_listChannel.InsertItem(i, strIndex);
 		}
@@ -151,14 +150,14 @@ VOID CChannelDlg::SetChannelInfo(DWORD row)
 		m_listChannel.SetItemText(i, j++, strMAC);
 		i++;
 	}
-	if (i < nTotalCount)
-	{
-		int m = nTotalCount - 1;
-		while (m > i)
-		{
-			m_listChannel.DeleteItem(m--);
-		}
-	}
+	//if (i < nTotalCount)
+	//{
+	//	int m = nTotalCount - 1;
+	//	while (m > i)
+	//	{
+	//		m_listChannel.DeleteItem(m--);
+	//	}
+	//}
 }
 
 

@@ -407,6 +407,10 @@ SIZE_T CWifiMgr::UpdateAvailableWifi()
 				}
 
 				getNetworkChannels(pIfInfo->InterfaceGuid, pNetwork, pConnectInfo, index, &info);
+				if (info.nChannels == 0)
+				{
+					DBG_ERROR("empty bss list");
+				}
 
 				info.index = index;
 				info.dwScore = getScore(info);
@@ -782,6 +786,16 @@ VOID CWifiMgr::getNetworkChannels(GUID guidIf,
 	}
 	else
 	{
+		if (pBssList->dwNumberOfItems == 0)
+		{
+			DBG_ERROR("WlanGetAvailableNetworkList(): empty bss list");
+			if (pBssList)
+			{
+				WlanFreeMemory(pBssList);
+				pBssList = NULL;
+			}
+			return;
+		}
 		info->nChannels = pBssList->dwNumberOfItems;
 
 		std::vector<WifiChannel> vecChannel;
@@ -858,6 +872,19 @@ VOID CWifiMgr::getNetworkChannels(GUID guidIf,
 		{
 			info->ulFreqIndex = ulMaxFreqIndex;
 			info->ulLinkQuality = uMaxLinkQuality;
+			info->lRssi = lMaxRssi;
+		}
+
+		if (info->ulFreqIndex == 0)
+		{
+			info->ulFreqIndex = ulMaxFreqIndex;
+		}
+		if (info->ulLinkQuality == 0)
+		{
+			info->ulLinkQuality = uMaxLinkQuality;
+		}
+		if (info->lRssi == 0)
+		{
 			info->lRssi = lMaxRssi;
 		}
 
