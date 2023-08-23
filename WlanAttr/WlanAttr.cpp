@@ -160,6 +160,13 @@ int wmain()
                         break;
                     }
 
+                    if (pConnectInfo->isState == wlan_interface_state_connected)
+                    {
+                        printf("wlanAssociationAttributes.ulTxRate: %u kbs.", pConnectInfo->wlanAssociationAttributes.ulTxRate);
+                        printf("wlanAssociationAttributes.ulRxRate: %u kps.", pConnectInfo->wlanAssociationAttributes.ulRxRate);
+
+                    }
+
                     wprintf(L"  Connection Mode:\t ");
                     switch (pConnectInfo->wlanConnectionMode) {
                     case wlan_connection_mode_profile:
