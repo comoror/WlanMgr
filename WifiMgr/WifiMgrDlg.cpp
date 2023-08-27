@@ -1296,17 +1296,16 @@ void CWifiMgrDlg::OnLogSave()
 	strcat_s(filePathName, fileName);
 
 	FILE* f = NULL;
-	errno_t err = fopen_s(&f, filePathName, "a+");
+	errno_t err = fopen_s(&f, filePathName, "a+, ccs=UTF-8");
 	if (err != 0 || f == NULL)
 	{
 		return;
 	}
 
-	CHAR buf[1024] = { 0 };
 	CString strColumnName;
 	CHeaderCtrl* pHead = m_listLog.GetHeaderCtrl();
 
-	int nCols = pHead->GetItemCount();
+	int nCols = pHead->GetItemCount(); 
 	for (int i = 0; i < nCols; i++)
 	{
 		HDITEM	hdi;
@@ -1321,9 +1320,8 @@ void CWifiMgrDlg::OnLogSave()
 		strColumnName += ",";
 	}
 	strColumnName += "\n";
-	sprintf_s(buf, "%hs", util_string::wstring2utf8string(strColumnName.GetBuffer(0)).c_str());
+	fwrite(strColumnName.GetBuffer(), 2, strColumnName.GetLength(), f);
 	strColumnName.ReleaseBuffer();
-	fwrite(buf, 1, strlen(buf), f);
 
 	int i = 0;
 	while (i < nRows)
@@ -1338,10 +1336,8 @@ void CWifiMgrDlg::OnLogSave()
 		}
 		strContent += "\n";
 
-		memset(buf, 0, sizeof(buf));
-		sprintf_s(buf, "%hs", util_string::wstring2utf8string(strContent.GetBuffer(0)).c_str());
+		fwrite(strContent.GetBuffer(), 2, strContent.GetLength(), f);
 		strContent.ReleaseBuffer();
-		fwrite(buf, 1, strlen(buf), f);
 		i++;
 	}
 	fclose(f);
